@@ -1,0 +1,147 @@
+"""Assemble model tables from gold/daily + episodes + Wikidata.
+
+  gold/features/risefall.parquet  Monday x eligible rows: features + change_7/30, class_7/30
+  gold/features/trends.parquet    one row per trend at t = onset + 6: features + duration,
+                                  censored, lasting (fad vs lasting and survival)
+
+Cross-language signals are joined on (qid, date) from the *other* languages' articles.
+Categorical metadata is kept as raw Wikidata IDs; top-k encoding is fitted inside each
+backtest fold (models/), never here, so test years can't influence it.
+"""
+
+from __future__ import annotations
+
+import datetime as dt
+import logging
+
+import duckdb
+import polars as pl
+
+from trendpulse import paths
+from trendpulse.config import Scope, scope
+from trendpulse.features.core import ATTENTION, CALENDAR, FAD, HISTORY, episode_features, per_article_features
+
+log = logging.getLogger(__name__)
+
+SIGNAL_COLS = ["trending", "trending_days_30", "ratio_avg7_base", "growth_7"]
+CROSSLANG = [
+    "xl_n_other_exist",
+    "xl_other_trending",
+    "xl_other_trend_days_30",
+    "xl_other_max_ratio",
+    "xl_other_max_growth_7",
+]
+METADATA = ["is_tv", "country", "original_language", "genre", "broadcaster", "days_since_release", "days_to_release"]
+CATEGORICAL = ["country", "original_language", "genre", "broadcaster", "lang"]
+FEATURES = ATTENTION + HISTORY + CALENDAR + CROSSLANG + METADATA + ["lang"]
+
+
+def _first_valid(cfg: Scope) -> dt.date:
+    tr = cfg.trending
+    return cfg.period.start + dt.timedelta(days=tr.baseline_days + tr.rolling_days + tr.max_gap_days + 1)
+
+
+def per_language(lang: str, cfg: Scope, multi_lang_qids: set[str]) -> tuple[pl.DataFrame, pl.DataFrame, pl.DataFrame]:
+    """Per-article features for the rows we need, plus cross-language signals."""
+    ent = pl.read_parquet(paths.ENTITIES / "entities.parquet").filter(pl.col("lang") == lang)
+    episodes = pl.read_parquet(paths.GOLD / "episodes.parquet").filter(pl.col("lang") == lang)
+    first_valid = _first_valid(cfg)
+    snaps, trend_rows, signals = [], [], []
+    for f in sorted((paths.GOLD / "daily" / f"lang={lang}").glob("chunk=*.parquet")):
+        daily = pl.read_parquet(f).sort("page_id", "date")
+        feats = per_article_features(daily, lang).join(ent.select("page_id", "qid"), on="page_id", how="left")
+        snaps.append(
+            feats.filter((pl.col("date").dt.weekday() == 1) & pl.col("eligible") & (pl.col("date") >= first_valid))
+        )
+        ep = episodes.filter(pl.col("page_id").is_in(daily["page_id"].unique().implode()))
+        if ep.height:
+            ef = episode_features(daily, ep, cfg.trending.observe_days)
+            row = feats.join(ef, left_on=["page_id", "date"], right_on=["page_id", "t"])
+            trend_rows.append(row.join(ep, on=["page_id", "onset"], how="left", suffix="_ep"))
+        signals.append(feats.filter(pl.col("qid").is_in(list(multi_lang_qids))).select("qid", "date", *SIGNAL_COLS))
+        log.info("%s: %s done", lang, f.name)
+    cat = lambda xs: pl.concat(xs, how="diagonal_relaxed") if xs else pl.DataFrame()  # noqa: E731
+    return (
+        cat(snaps).with_columns(lang=pl.lit(lang)),
+        cat(trend_rows).with_columns(lang=pl.lit(lang)),
+        cat(signals).with_columns(lang=pl.lit(lang)),
+    )
+
+
+def add_crosslang(rows: pl.DataFrame, signals: pl.DataFrame, exist: pl.DataFrame) -> pl.DataFrame:
+    """Signals from the same QID in the *other* languages on the same date t."""
+    con = duckdb.connect()
+    con.register("r", rows.select("lang", "qid", "date").unique().to_arrow())
+    con.register("s", signals.to_arrow())
+    con.register("e", exist.to_arrow())
+    xl = con.execute("""
+        SELECT r.lang, r.qid, r.date,
+               (SELECT count(*) FROM e WHERE e.qid = r.qid AND e.lang <> r.lang AND e.first_seen <= r.date)
+                   AS xl_n_other_exist,
+               coalesce(bool_or(s.trending), false) AS xl_other_trending,
+               coalesce(max(s.trending_days_30), 0) AS xl_other_trend_days_30,
+               max(s.ratio_avg7_base) AS xl_other_max_ratio,
+               max(s.growth_7) AS xl_other_max_growth_7
+        FROM r LEFT JOIN s ON s.qid = r.qid AND s.date = r.date AND s.lang <> r.lang
+        GROUP BY ALL
+    """).pl()
+    con.close()
+    return rows.join(xl, on=["lang", "qid", "date"], how="left")
+
+
+def add_metadata(rows: pl.DataFrame) -> pl.DataFrame:
+    """Static Wikidata facts. Release timing only in forms knowable at t:
+    days since release once it has happened; days to release only within a year ahead."""
+    meta = pl.read_parquet(paths.WIKIDATA / "metadata.parquet")
+    ent = pl.read_parquet(paths.ENTITIES / "entities.parquet").select("qid", "domain").unique("qid")
+    out = rows.drop("domain", strict=False).join(ent, on="qid", how="left").join(meta, on="qid", how="left")
+    release = pl.coalesce("publication_date", "start_date")
+    diff = (release - pl.col("date")).dt.total_days()
+    return out.with_columns(
+        (pl.col("domain") == "tv").alias("is_tv"),
+        pl.when(diff <= 0).then(-diff).otherwise(None).alias("days_since_release"),
+        pl.when((diff > 0) & (diff <= 365)).then(diff).otherwise(None).alias("days_to_release"),
+    )
+
+
+def build_all(cfg: Scope | None = None) -> tuple[pl.DataFrame, pl.DataFrame]:
+    cfg = cfg or scope()
+    ent = pl.read_parquet(paths.ENTITIES / "entities.parquet").filter(pl.col("domain").is_in(cfg.model_domains))
+    multi = set(ent.group_by("qid").agg(pl.col("lang").n_unique().alias("n")).filter(pl.col("n") > 1)["qid"])
+    log.info("%d QIDs have articles in more than one language", len(multi))
+
+    con = duckdb.connect()
+    con.register("ent", ent.select("lang", "page_id", "qid").to_arrow())
+    exist = con.execute(f"""
+        SELECT ent.lang, ent.qid, min(p.date) AS first_seen
+        FROM read_parquet('{paths.PAGEVIEWS}/*/*/*.parquet', hive_partitioning = true) p
+        JOIN ent ON ent.lang = p.lang AND ent.page_id = p.page_id
+        WHERE p.views > 0 GROUP BY ALL
+    """).pl()
+    con.close()
+
+    snaps, trends, signals = [], [], []
+    for lang in cfg.languages:
+        s, t, g = per_language(lang, cfg, multi)
+        snaps.append(s)
+        trends.append(t)
+        signals.append(g)
+    sig = pl.concat([g for g in signals if g.height], how="diagonal_relaxed")
+
+    out_dir = paths.GOLD / "features"
+    out_dir.mkdir(parents=True, exist_ok=True)
+    targets = ["change_7", "change_30", "class_7", "class_30"]
+    labels = pl.read_parquet(paths.GOLD / "snapshots.parquet").select("lang", "page_id", "date", *targets)
+
+    rf = pl.concat([s for s in snaps if s.height], how="diagonal_relaxed")
+    rf = add_metadata(add_crosslang(rf, sig, exist)).join(labels, on=["lang", "page_id", "date"], how="inner")
+    rf.select("lang", "page_id", "qid", "domain", "date", *FEATURES, *targets).write_parquet(
+        out_dir / "risefall.parquet"
+    )
+
+    tr = pl.concat([t for t in trends if t.height], how="diagonal_relaxed")
+    tr = add_metadata(add_crosslang(tr, sig, exist))
+    keep = ["lang", "page_id", "qid", "domain", "date", "onset", *FEATURES, *FAD]
+    tr.select(*keep, "duration", "censored", "lasting", "last_day").write_parquet(out_dir / "trends.parquet")
+    log.info("risefall rows: %d, trend rows: %d", rf.height, tr.height)
+    return rf, tr

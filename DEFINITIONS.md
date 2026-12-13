@@ -40,6 +40,7 @@ Top-1,000 membership is a feature only, never part of eligibility.
 - **Onset:** the first trending day after at least 3 non-trending days.
 - **Gaps:** non-trending runs of ≤ 2 days inside a trend are bridged.
 - **End:** the first day of a non-trending run longer than 2 days. **Duration** = last trending day − onset + 1, in days.
+- **Trend open on day t (used as a feature):** from onset until last trending day + 2. Inside that window at most 2 quiet days have passed, so on day `t` nobody can know yet whether the trend has ended. Marking only onset..last would leak: a day inside a bridged gap is only known to belong to the trend once the trend resumes. A test checks that this flag never depends on days after `t`.
 - **Lasting** if duration ≥ 30 days, otherwise **fad**.
 - **Prediction time for fad vs lasting:** `t = onset + 6`, using the first 7 days (onset .. onset+6). Trends that already ended inside those 7 days are included (they're fads, and "already ended" is legitimately known at `t`).
 - **Censoring:** a trend still running on the last day of data is right-censored at that day.

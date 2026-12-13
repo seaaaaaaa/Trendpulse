@@ -1,6 +1,6 @@
 # PROGRESS
 
-_Last updated: 2026-12-13_
+_Last updated: 2026-12-14_
 
 ## Done
 - Repo, uv + Python 3.12, ruff/pytest/mypy, CI workflow (`.github/workflows/tests.yml`).
@@ -10,6 +10,8 @@ _Last updated: 2026-12-13_
 - Wikidata sitelinks + metadata via QLever, cached per query (`ingest/wikidata.py`).
 - Daily pageviews builder (`ingest/pageviews.py`), labels: eligibility, trend episodes, rise/fall targets (`labels/`).
 - SPEC.md (fast track + scope update), DECISIONS.md (D1–D15), DEFINITIONS.md (draft).
+- Features (`features/`): attention (levels, growth, acceleration, ratios to baseline and past peak, volatility), trend history, calendar + TH/KR/US holidays, cross-language signals for the same QID, Wikidata metadata with release timing only in knowable forms, and first-week trend features for fad vs lasting / survival.
+- Leakage tests: the whole chain (views → state → episodes → features) recomputed on data cut off at t must match. A planted one-day look-ahead is caught. This found and fixed a real leak in the trend flag (bridged gap days; see DEFINITIONS.md §4).
 - Tests: per-day decoding (Python + SQL), episode rules (gaps, censoring, frozen baseline), lasting label, eligibility, rise/fall targets, config validation, User-Agent.
 
 ## Next (to Checkpoint 1: data ready)

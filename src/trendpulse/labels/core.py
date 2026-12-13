@@ -88,6 +88,17 @@ def episodes_for_article(
     return out
 
 
+def open_flags(n: int, episodes: list[tuple[int, int, bool, float]], max_gap_days: int) -> np.ndarray:
+    """Is a trend *open* on each day, as known on that day? Open from onset until
+    last_trending_day + max_gap_days: within that window at most max_gap_days quiet days have
+    passed, so nobody can know yet that it ended. (Marking only onset..last would leak: a
+    bridged gap day is only known to be inside the trend once the trend resumes.)"""
+    flags = np.zeros(n, dtype=bool)
+    for onset, last, _censored, _base in episodes:
+        flags[onset : min(n, last + max_gap_days + 1)] = True
+    return flags
+
+
 def label_lasting(duration: int, censored: bool, cfg: Trending) -> bool | None:
     """True = lasting, False = fad, None = unknown (censored before reaching lasting_days)."""
     if duration >= cfg.lasting_days:

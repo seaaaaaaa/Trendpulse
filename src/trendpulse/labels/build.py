@@ -24,6 +24,7 @@ from trendpulse.labels.core import (
     dense_daily,
     episodes_for_article,
     label_lasting,
+    open_flags,
 )
 
 log = logging.getLogger(__name__)
@@ -85,8 +86,9 @@ def build_language(lang: str, cfg: Scope | None = None) -> tuple[pl.DataFrame, p
         for (pid,), g in df.group_by(["page_id"], maintain_order=True):
             a, b, h = g["avg7"].fill_null(0).to_numpy(), g["base"].fill_null(np.inf).to_numpy(), g["hot"].to_numpy()
             dates = g["date"]
-            for onset, last, censored, frozen in episodes_for_article(a, b, h, tr, min_avg):
-                in_ep[offset + onset : offset + last + 1] = True
+            eps = episodes_for_article(a, b, h, tr, min_avg)
+            in_ep[offset : offset + g.height] = open_flags(g.height, eps, tr.max_gap_days)
+            for onset, last, censored, frozen in eps:
                 if dates[onset] < first_valid:
                     continue  # baseline window not fully inside the data: possibly a left-truncated trend
                 duration = last - onset + 1

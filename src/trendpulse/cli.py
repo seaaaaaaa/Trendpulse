@@ -87,6 +87,15 @@ def labels() -> None:
 
 
 @app.command()
+def features() -> None:
+    """Model tables (rise/fall snapshots, trend rows) with leak-free features -> data/gold/features."""
+    from trendpulse.features.build import build_all
+
+    _logging("features")
+    build_all()
+
+
+@app.command()
 def db() -> None:
     """(Re)create the DuckDB views over the Parquet files."""
     from trendpulse.db import create_views
