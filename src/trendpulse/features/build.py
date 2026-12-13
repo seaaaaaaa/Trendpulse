@@ -74,7 +74,7 @@ def add_crosslang(rows: pl.DataFrame, signals: pl.DataFrame, exist: pl.DataFrame
     con.register("r", rows.select("lang", "qid", "date").unique().to_arrow())
     con.register("s", signals.to_arrow())
     con.register("e", exist.to_arrow())
-    xl = con.execute("""
+    xl = con.sql("""
         SELECT r.lang, r.qid, r.date,
                (SELECT count(*) FROM e WHERE e.qid = r.qid AND e.lang <> r.lang AND e.first_seen <= r.date)
                    AS xl_n_other_exist,
@@ -112,7 +112,7 @@ def build_all(cfg: Scope | None = None) -> tuple[pl.DataFrame, pl.DataFrame]:
 
     con = duckdb.connect()
     con.register("ent", ent.select("lang", "page_id", "qid").to_arrow())
-    exist = con.execute(f"""
+    exist = con.sql(f"""
         SELECT ent.lang, ent.qid, min(p.date) AS first_seen
         FROM read_parquet('{paths.PAGEVIEWS}/*/*/*.parquet', hive_partitioning = true) p
         JOIN ent ON ent.lang = p.lang AND ent.page_id = p.page_id
@@ -135,13 +135,13 @@ def build_all(cfg: Scope | None = None) -> tuple[pl.DataFrame, pl.DataFrame]:
 
     rf = pl.concat([s for s in snaps if s.height], how="diagonal_relaxed")
     rf = add_metadata(add_crosslang(rf, sig, exist)).join(labels, on=["lang", "page_id", "date"], how="inner")
-    rf.select("lang", "page_id", "qid", "domain", "date", *FEATURES, *targets).write_parquet(
-        out_dir / "risefall.parquet"
-    )
+    ids = ["lang", "page_id", "qid", "domain", "date"]
+    rf = rf.select(*dict.fromkeys([*ids, *FEATURES, *targets]))
+    rf.write_parquet(out_dir / "risefall.parquet")
 
     tr = pl.concat([t for t in trends if t.height], how="diagonal_relaxed")
     tr = add_metadata(add_crosslang(tr, sig, exist))
-    keep = ["lang", "page_id", "qid", "domain", "date", "onset", *FEATURES, *FAD]
-    tr.select(*keep, "duration", "censored", "lasting", "last_day").write_parquet(out_dir / "trends.parquet")
+    tr = tr.select(*dict.fromkeys([*ids, "onset", *FEATURES, *FAD, "duration", "censored", "lasting", "last_day"]))
+    tr.write_parquet(out_dir / "trends.parquet")
     log.info("risefall rows: %d, trend rows: %d", rf.height, tr.height)
     return rf, tr

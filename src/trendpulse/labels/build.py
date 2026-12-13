@@ -41,7 +41,7 @@ def candidate_articles(lang: str, cfg: Scope) -> pl.DataFrame:
     )
     con = duckdb.connect()
     con.register("ent", ent.select("page_id").to_arrow())
-    keep = con.execute(f"""
+    keep = con.sql(f"""
         SELECT page_id FROM (
             SELECT page_id, month, sum(views) AS total
             FROM read_parquet('{paths.PAGEVIEWS}/lang={lang}/*/*.parquet', hive_partitioning = true)
@@ -73,7 +73,7 @@ def build_language(lang: str, cfg: Scope | None = None) -> tuple[pl.DataFrame, p
     for k in range(0, len(ids), CHUNK_ARTICLES):
         chunk = pl.DataFrame({"page_id": ids[k : k + CHUNK_ARTICLES]})
         con.register("chunk", chunk.to_arrow())
-        views = con.execute(f"""
+        views = con.sql(f"""
             SELECT page_id, date, views
             FROM read_parquet('{paths.PAGEVIEWS}/lang={lang}/*/*.parquet', hive_partitioning = true)
             WHERE page_id IN (SELECT page_id FROM chunk)

@@ -69,6 +69,15 @@ def wikidata() -> None:
 
 
 @app.command()
+def edits() -> None:
+    """Download + filter edit-history dumps for our articles (resumable; run after `dumps`)."""
+    from trendpulse.ingest.edits import run_all
+
+    _logging("edits")
+    run_all()
+
+
+@app.command()
 def pageviews(rebuild: bool = typer.Option(False, help="Rebuild months already built.")) -> None:
     """Decode archived months into the daily pageviews table for Wikidata-labelled articles."""
     from trendpulse.ingest.pageviews import build_all

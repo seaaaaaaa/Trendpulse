@@ -42,7 +42,7 @@ def titles(lang: str, year: int, month: int) -> pl.DataFrame:
     """(page_id, title) as seen in one archived month, for display only."""
     archive = paths.archive_partition(year, month)
     con = duckdb.connect()
-    df = con.execute(f"""
+    df = con.sql(f"""
         SELECT page_id, any_value(title) AS title
         FROM read_parquet('{archive}/lang={lang}/*.parquet') GROUP BY 1
     """).pl()
