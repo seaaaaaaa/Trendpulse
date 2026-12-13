@@ -92,12 +92,13 @@ def sparql_csv(session: PoliteSession, query: str, tries: int = 6) -> pl.DataFra
         try:
             r = session.post(ENDPOINT, data={"query": PREFIXES + query}, headers={"Accept": "text/csv"}, timeout=900)
             return pl.read_csv(io.StringIO(r.text), infer_schema=False)
-        except (requests.HTTPError, requests.exceptions.RetryError) as e:
+        except (requests.HTTPError, requests.exceptions.RetryError, requests.ConnectionError) as e:
             resp = getattr(e, "response", None)
             text = resp.text if resp is not None else str(e)
             m = re.search(r"retry in (\d+)s", text)
             if not m and isinstance(e, requests.HTTPError) and "budget" not in text:
                 raise
+            # dropped connections / exhausted retries: wait for the budget window to free up
             wait = int(m.group(1)) + 5 if m else 300
             log.warning("QLever budget used up; waiting %d s", wait)
             time.sleep(wait)
@@ -194,7 +195,7 @@ def fetch_metadata(
     classes = [c for d in cfg.model_domains for c in cfg.domains[d].classes]
     out = pl.DataFrame({"qid": keep_qids.unique()})
     columns: dict[str, str] = {k: property_query(classes, v) for k, v in METADATA_PROPS.items()}
-    columns |= {f"label_{lang}": label_query(classes, lang) for lang in cfg.languages}
+    # display names come from the article titles in the dumps (native script per language)
     for col, q in columns.items():
         df = _cached(f"meta_{col}", lambda q=q: sparql_csv(session, q))
         df = df.with_columns(pl.col("item").str.extract(_QID).alias("qid")).join(out.select("qid"), on="qid")
