@@ -14,9 +14,11 @@ from __future__ import annotations
 
 import logging
 import os
+import queue
 import re
 import shutil
 import subprocess
+import threading
 import time
 from pathlib import Path
 
@@ -119,18 +121,51 @@ def process_file(url: str, lang: str, entities: pl.DataFrame) -> int:
     return int(n)
 
 
+MIRRORS = ("https://dumps.wikimedia.org/other/", "https://mirror.accum.se/mirror/wikimedia.org/other/")
+
+
 def run_all(cfg: Scope | None = None, snapshot: str = "2026-11") -> None:
-    """Resumable: files with a done-marker are skipped. One connection at a time (polite)."""
+    """Resumable: files with a done-marker are skipped. One worker per host (one connection
+    each), pulling files from a shared queue, so a slower host just does fewer files."""
     cfg = cfg or scope()
     entities = pl.read_parquet(paths.ENTITIES / "entities.parquet")
     jobs = [(lang, u) for lang in cfg.languages for u in list_files(snapshot, lang, cfg)]
-    log.info("%d edit-history files", len(jobs))
+    todo: queue.Queue[tuple[int, str, str]] = queue.Queue()
     for i, (lang, url) in enumerate(jobs, 1):
-        marker = _done_marker(url)
-        if marker.exists():
-            continue
-        t0 = time.monotonic()
-        n = process_file(url, lang, entities)
-        marker.parent.mkdir(parents=True, exist_ok=True)
-        marker.write_text(str(n))
-        log.info("[%d/%d] %s: %d edits kept in %.0f s", i, len(jobs), Path(url).name, n, time.monotonic() - t0)
+        if not _done_marker(url).exists():
+            todo.put((i, lang, url))
+    log.info("%d edit-history files, %d to do", len(jobs), todo.qsize())
+    errors: list[BaseException] = []
+
+    def worker(host: str) -> None:
+        while not errors:
+            try:
+                i, lang, url = todo.get_nowait()
+            except queue.Empty:
+                return
+            try:
+                t0 = time.monotonic()
+                n = process_file(url.replace(MIRRORS[0], host), lang, entities)
+                marker = _done_marker(url)
+                marker.parent.mkdir(parents=True, exist_ok=True)
+                marker.write_text(str(n))
+                log.info(
+                    "[%d/%d] %s via %s: %d edits kept in %.0f s",
+                    i,
+                    len(jobs),
+                    Path(url).name,
+                    host.split("/")[2],
+                    n,
+                    time.monotonic() - t0,
+                )
+            except BaseException as e:  # stop both workers; rerun resumes
+                errors.append(e)
+                raise
+
+    threads = [threading.Thread(target=worker, args=(h,)) for h in MIRRORS]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    if errors:
+        raise errors[0]
