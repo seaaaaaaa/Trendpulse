@@ -3,7 +3,8 @@ for kowiki/thwiki): download -> keep article edits of our entities -> Parquet ->
 
 Kept per edit: lang, page_id, ts (UTC timestamp), editor (hashed user name: unique-editor counts
 without storing names), is_bot, is_anon (anonymous or temporary account), is_revert, was_reverted,
-bytes_diff. Page ids are current ids, so they line up with the pageview data across renames.
+bytes_diff, page_created (creation timestamp of the page). Page ids are current ids, so they
+line up with the pageview data across renames.
 
 Column positions (1-based) from the documented 78-field schema
 (wikitech: Data_Platform/Data_Lake/Edits/MediaWiki_history_dumps), checked against a real row.
@@ -41,6 +42,7 @@ COLS = {  # name: 1-based position in the TSV
     "is_anon": 20,
     "is_temp": 21,
     "page_id": 29,
+    "page_created": 38,
     "namespace": 34,
     "bytes_diff": 67,
     "was_reverted": 73,
@@ -102,7 +104,8 @@ def process_file(url: str, lang: str, entities: pl.DataFrame) -> int:
                    is_anon = 'true' OR is_temp = 'true' AS is_anon,
                    is_revert = 'true' AS is_revert,
                    was_reverted = 'true' AS was_reverted,
-                   TRY_CAST(bytes_diff AS BIGINT) AS bytes_diff
+                   TRY_CAST(bytes_diff AS BIGINT) AS bytes_diff,
+                   TRY_CAST(page_created AS TIMESTAMP) AS page_created
             FROM read_csv('{text}', delim='\\t', header=false, quote='', escape='', auto_detect=false,
                           columns={cols}, null_padding=true)
             WHERE TRY_CAST(page_id AS BIGINT) IN (SELECT page_id FROM ent)

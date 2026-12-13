@@ -28,6 +28,7 @@ from trendpulse.features.core import (
     episode_features,
     per_article_features,
 )
+from trendpulse.features.editing import EDITING, editing_features
 
 log = logging.getLogger(__name__)
 
@@ -41,7 +42,12 @@ CROSSLANG = [
 ]
 METADATA = ["is_tv", "country", "original_language", "genre", "broadcaster", "days_since_release", "days_to_release"]
 CATEGORICAL = ["country", "original_language", "genre", "broadcaster", "lang"]
-FEATURES = ATTENTION + HISTORY + TOPLIST + CALENDAR + CROSSLANG + METADATA + ["lang"]
+FEATURES = ATTENTION + HISTORY + TOPLIST + EDITING + CALENDAR + CROSSLANG + METADATA + ["lang"]
+
+
+def _ensure(df: pl.DataFrame, cols: list[str]) -> pl.DataFrame:
+    """Add missing feature columns as nulls (e.g. editing features before edit data exists)."""
+    return df.with_columns([pl.lit(None).alias(c) for c in cols if c not in df.columns])
 
 
 def _first_valid(cfg: Scope) -> dt.date:
@@ -60,12 +66,31 @@ def per_language(lang: str, cfg: Scope, multi_lang_qids: set[str]) -> tuple[pl.D
         if top_files
         else None
     )
+    edits_glob = paths.DATA / "silver" / "edits" / f"lang={lang}"
+    has_edits = any(edits_glob.glob("*.parquet"))
+    con = duckdb.connect()
+    created = (
+        con.sql(f"""
+            SELECT page_id, min(page_created)::DATE AS _created
+            FROM read_parquet('{edits_glob}/*.parquet') GROUP BY 1
+        """).pl()
+        if has_edits
+        else None
+    )
     snaps, trend_rows, signals = [], [], []
     for f in sorted((paths.GOLD / "daily" / f"lang={lang}").glob("chunk=*.parquet")):
         daily = pl.read_parquet(f).sort("page_id", "date")
         if top is not None:
             daily = daily.join(top, on=["page_id", "date"], how="left")
         feats = per_article_features(daily, lang).join(ent.select("page_id", "qid"), on="page_id", how="left")
+        if has_edits and created is not None:
+            con.register("ids", daily.select("page_id").unique().to_arrow())
+            edits = con.sql(f"""
+                SELECT page_id, ts, editor, is_bot, is_anon, is_revert, bytes_diff
+                FROM read_parquet('{edits_glob}/*.parquet') WHERE page_id IN (SELECT page_id FROM ids)
+            """).pl()
+            ed = editing_features(edits, daily.select("page_id", "date"), created)
+            feats = feats.join(ed, on=["page_id", "date"], how="left")
         snaps.append(
             feats.filter((pl.col("date").dt.weekday() == 1) & pl.col("eligible") & (pl.col("date") >= first_valid))
         )
@@ -76,6 +101,7 @@ def per_language(lang: str, cfg: Scope, multi_lang_qids: set[str]) -> tuple[pl.D
             trend_rows.append(row.join(ep, on=["page_id", "onset"], how="left", suffix="_ep"))
         signals.append(feats.filter(pl.col("qid").is_in(list(multi_lang_qids))).select("qid", "date", *SIGNAL_COLS))
         log.info("%s: %s done", lang, f.name)
+    con.close()
     cat = lambda xs: pl.concat(xs, how="diagonal_relaxed") if xs else pl.DataFrame()  # noqa: E731
     return (
         cat(snaps).with_columns(lang=pl.lit(lang)),
@@ -152,12 +178,14 @@ def build_all(cfg: Scope | None = None) -> tuple[pl.DataFrame, pl.DataFrame]:
     rf = pl.concat([s for s in snaps if s.height], how="diagonal_relaxed")
     rf = add_metadata(add_crosslang(rf, sig, exist)).join(labels, on=["lang", "page_id", "date"], how="inner")
     ids = ["lang", "page_id", "qid", "domain", "date"]
-    rf = rf.select(*dict.fromkeys([*ids, *FEATURES, *targets]))
+    rf = _ensure(rf, FEATURES).select(*dict.fromkeys([*ids, *FEATURES, *targets]))
     rf.write_parquet(out_dir / "risefall.parquet")
 
     tr = pl.concat([t for t in trends if t.height], how="diagonal_relaxed")
     tr = add_metadata(add_crosslang(tr, sig, exist))
-    tr = tr.select(*dict.fromkeys([*ids, "onset", *FEATURES, *FAD, "duration", "censored", "lasting", "last_day"]))
+    tr = _ensure(tr, FEATURES).select(
+        *dict.fromkeys([*ids, "onset", *FEATURES, *FAD, "duration", "censored", "lasting", "last_day"])
+    )
     tr.write_parquet(out_dir / "trends.parquet")
     log.info("risefall rows: %d, trend rows: %d", rf.height, tr.height)
     return rf, tr

@@ -76,6 +76,22 @@ def write_archive(cfg, rng):
             "domain": ["film", "film", "song", "film"],
         }
     ).write_parquet(paths.ENTITIES / "entities.parquet")
+    edits_dir = paths.DATA / "silver" / "edits" / "lang=en"
+    edits_dir.mkdir(parents=True)
+    ts = [dt.datetime(2024, 5, d, 10) for d in range(8, 16)]  # a burst of edits as the film spikes
+    pl.DataFrame(
+        {
+            "page_id": [1] * len(ts),
+            "ts": ts,
+            "editor": [d % 3 for d in range(len(ts))],
+            "is_bot": [False] * len(ts),
+            "is_anon": [True, False] * (len(ts) // 2),
+            "is_revert": [False] * len(ts),
+            "was_reverted": [False] * len(ts),
+            "bytes_diff": [120] * len(ts),
+            "page_created": [dt.datetime(2023, 11, 2)] * len(ts),
+        }
+    ).write_parquet(edits_dir / "2024.parquet")
     paths.WIKIDATA.mkdir(parents=True)
     pl.DataFrame(
         {
@@ -123,3 +139,6 @@ def test_end_to_end(data_dir):
     # Korean trend starts the same day: visible as an other-language signal on day t
     assert row["xl_other_trending"] is True
     assert row["days_since_release"] is not None and row["is_tv"] is False
+    assert row["editors_7"] == 3 and row["page_age_days"] > 180  # editing features joined
+    ko = tr.filter(pl.col("page_id") == 11).row(0, named=True)
+    assert ko["edits_7"] is None  # no Korean edit data in this fixture -> nulls, not a crash

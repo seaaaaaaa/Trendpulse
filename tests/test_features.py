@@ -105,3 +105,68 @@ def test_episode_features_only_use_first_week():
     b = episode_features(daily.filter(pl.col("date") <= t), episodes, 7)
     assert_frame_equal(a, b)
     assert a["t"][0] == t
+
+
+def synthetic_edits(seed: int = 5) -> pl.DataFrame:
+    rng = np.random.default_rng(seed)
+    rows = []
+    for pid in range(1, 5):
+        for _ in range(300):
+            d = START + dt.timedelta(days=int(rng.integers(0, N_DAYS)), hours=int(rng.integers(0, 24)))
+            rows.append(
+                (
+                    pid,
+                    d,
+                    int(rng.integers(0, 15)),
+                    bool(rng.random() < 0.1),
+                    bool(rng.random() < 0.3),
+                    bool(rng.random() < 0.05),
+                    int(rng.integers(-500, 500)),
+                    dt.datetime(2015, 1, pid),
+                )
+            )
+    cols = ["page_id", "ts", "editor", "is_bot", "is_anon", "is_revert", "bytes_diff", "page_created"]
+    return pl.DataFrame(rows, schema=cols, orient="row").with_columns(pl.col("ts").cast(pl.Datetime))
+
+
+@pytest.mark.parametrize("cut_day", [30, 177, 350])
+def test_editing_features_no_future_leakage(cut_day):
+    from trendpulse.features.editing import EDITING, editing_features, page_created
+
+    edits = synthetic_edits()
+    created = page_created(edits)  # static fact, see page_created docstring
+    end = START + dt.timedelta(days=N_DAYS - 1)
+    cut = START + dt.timedelta(days=cut_day)
+    grid = lambda last: pl.DataFrame({"page_id": [1, 2, 3, 4]}).join(  # noqa: E731
+        pl.DataFrame({"date": pl.date_range(START, last, "1d", eager=True)}), how="cross"
+    )
+    full = editing_features(edits, grid(end), created).filter(pl.col("date") <= cut)
+    trunc = editing_features(edits.filter(pl.col("ts").dt.date() <= cut), grid(cut), created)
+    assert_frame_equal(full.sort("page_id", "date"), trunc.sort("page_id", "date"), check_exact=False, rel_tol=1e-9)
+    assert full["editors_7"].max() > 1 and set(EDITING) <= set(full.columns)
+
+
+def test_unique_editors_window_is_exact():
+    from trendpulse.features.editing import editing_features, page_created
+
+    ts = [dt.datetime(2023, 1, d, 12) for d in (1, 1, 3, 9)]
+    edits = pl.DataFrame(
+        {
+            "page_id": [1] * 4,
+            "ts": ts,
+            "editor": [7, 7, 8, 7],
+            "is_bot": [False] * 4,
+            "is_anon": [False] * 4,
+            "is_revert": [False] * 4,
+            "bytes_diff": [10] * 4,
+            "page_created": [dt.datetime(2022, 12, 1)] * 4,
+        }
+    )
+    grid = pl.DataFrame(
+        {"page_id": [1] * 10, "date": pl.date_range(dt.date(2023, 1, 1), dt.date(2023, 1, 10), "1d", eager=True)}
+    )
+    f = editing_features(edits, grid, page_created(edits))
+    # window on day 8 = days 2..8 -> {8}; day 9 = days 3..9 -> {8, 7}; day 10 = days 4..10 -> {7}
+    assert f["editors_7"].to_list() == [1, 1, 2, 2, 2, 2, 2, 1, 2, 1]
+    assert f["edits_7"].to_list() == [2, 2, 3, 3, 3, 3, 3, 1, 2, 1]
+    assert f["page_age_days"][0] == 31 and f["days_since_edit"][1] == 1
