@@ -1,44 +1,87 @@
 # DECISIONS
 
-Choices that change or refine SPEC.md, with reasons. Newest first.
+Choices that change or refine SPEC.md, with reasons. Newest first. Status: **active**, **superseded**, or **cut**.
 
 ---
 
-## 2026-12-13 — Core prediction redesign (approved by user)
+## 2026-12-13 (3) — Scope update: rise/fall and survival back in (user)
 
-### D1. Predict rise vs fall for every article, not only breakouts (Q1a)
-- **Decision:** For every article on every day *t*, predict whether views over the next *h* days will rise (≥ 2× normal level), fall (≤ 0.5×) or stay flat.
-- **Why:** The original Q1 only kicked in after a spike. Rise-or-fall covers every article, gives far more training rows, and is exactly what a "radar" of risers and fallers needs. Fad vs lasting becomes the special case "falls after a spike".
-- **Watch out:** After a spike, a fall is almost certain, so a mean-reversion baseline will be strong. Labels are relative to each article's normal level, and the model is judged on ranking (precision@k for risers and fallers), not raw accuracy.
-
-### D2. Two horizons: 7 days and 30 days
-- **Decision:** One model per horizon.
-- **Why:** 7 days catches fast-moving attention, which is how most Wikipedia spikes behave. 30 days captures bigger, more meaningful trends (releases, new seasons, slow builds) and matches the monthly report.
-
-### D3. Keep fad vs lasting (Q1b) and add trend survival/duration (Q1c)
-- **Decision:** Fad vs lasting stays as in the original spec. Add a survival model predicting how long each active trend will last: the full survival curve, median remaining days, and P(alive at day 7/30/90).
-- **Model choice:** a discrete-time hazard model with LightGBM, one row per trend-day predicting P(trend ends today | still alive).
-  - It reuses LightGBM and the same leak-free features as the other tasks.
-  - It handles censoring naturally and gives a full curve rather than a single number.
-  - Baselines: Kaplan–Meier per domain and Weibull AFT (lifelines).
-- **Why:** The user wants to know how long each trend will survive, not only whether it lasts.
-  - Fad vs lasting is a thresholded version of duration, so the two models can cross-check each other: P(lasting) ≈ P(survive to day 90).
-  - Trends still active at a fold cut-off are right-censored, never dropped, because dropping them would bias durations short.
-
-### D4. Purge gap between training and test periods
-- **Decision:** In rolling-origin backtests, leave a gap equal to the label horizon (7 or 30 days, and 90 for day-90 labels) between training end and test start. A pytest test enforces it.
-- **Why:** A training row dated near the cut-off has a label built from views inside the test period. Without the gap that is leakage, and the scores would look better than they really are.
-
-### D5. Cadence: weekly silent job, monthly human report
+### D13. Rise/fall at 7 and 30 days on weekly snapshots — active
 - **Decision:**
-  - A GitHub Action runs every Monday, publishes dated 7-day forecasts and scores the previous week's forecasts. No one needs to read it.
-  - A monthly report is the one meant to be read: 30-day risers and fallers, new trends with fad/lasting and expected duration, and a scorecard of the month's weekly forecasts.
-- **Why:** The user finds weekly too frequent to read. A seasonal (3-month) cadence was rejected:
-  - It gives only ~4 scored forecasts a year, too few for a credible live track record.
-  - Most attention cycles are shorter than a season.
-  
-  Seasonality is studied as analysis instead (Q5).
+  - Every eligible article is scored each Monday with `change_h = log(mean views next h days / mean views last 7 days)`, using +1 smoothing.
+  - Classes: RISE (≥ log 1.5), FALL (≤ −log 1.5), otherwise STABLE. The raw change is also kept as a regression target.
+  - One LightGBM model per horizon.
+  - Baselines: "no change" and momentum.
+- **Why:**
+  - Weekly snapshots keep the table manageable: about 1/7 of the daily rows, and neighbouring days would be near-duplicates anyway.
+  - A ±50% band is wide enough that STABLE isn't just noise.
+- **Effect on T-A:** the "starts trending in the next 7 days" task, which Claude added on 2026-12-13 (D8), is merged into this one. Ranking the top predicted risers (precision@10) covers the same question. Whether those risers actually became trending is reported as an extra slice.
 
-### D6. Phase 5 split into 5a / 5b / 5c
-- **Decision:** 5a rise/fall, 5b fad vs lasting, 5c survival, each ending with a stop for approval. Scale-up (Phase 6) still waits for approval of all of Phase 5.
-- **Why:** Three prediction tasks is about 3× the modelling work. Splitting keeps each step reviewable.
+### D14. Survival analysis restored — active
+- **Decision:**
+  - Duration is measured from onset until the trend stops (more than 2 days below the threshold).
+  - Trends still running at the end of the data are right-censored, not dropped.
+  - Kaplan–Meier curves by language and film vs TV.
+  - A Cox model on features from the first 7 days, with checks of the proportional-hazards assumption.
+  - A consistency check against the fad vs lasting classifier.
+- **Why:** user request. Using Cox instead of a LightGBM hazard model (the earlier D3) makes the analysis interpretable, and duration is a findings question here, not a live-prediction one.
+
+### D15. 30-day purge gap and a leakage test — active
+- **Decision:**
+  - In the yearly backtest, drop training rows with `t` in the last 30 days before the test period.
+  - Add a test that features computed on data cut off at `t` equal features computed on the full data.
+- **Why:** labels look up to 30 days ahead, and fad vs lasting needs 25 days after `t`. One uniform 30-day gap covers every task.
+
+---
+
+## 2026-12-13 (2) — Fast-track plan (user)
+
+### D7. Fast-track scope — active
+- **Decision:**
+  - Languages en/th/ko, linked by Wikidata QID.
+  - Films and TV series only.
+  - Jan 2020 → latest complete month (2026-11).
+  - Songs and video games are stored but not modelled (config flag).
+  - Clickstream, link network, text embeddings, full lead–lag and full synthetic control move to Future work.
+- **Why:** delivers a complete, portfolio-ready project quickly. The cross-language angle is kept, since it's the most distinctive part.
+
+### D8. Leak-free article universe — active
+- **Decision:** include every en/th/ko article Wikidata labels as film or TV. On day `t`, an article is eligible only if it existed by `t` and its 28-day median views ≥ a per-language minimum. Top-1,000 membership is a feature, never a filter.
+- **Why:** "ever in a top-1,000 list" selects articles using their future popularity, which inflates every score.
+- **Implementation:** "existed by t" = first day with views in the dumps ≤ `t`. The dumps record every viewed page, so no creation-date API calls are needed.
+
+### D9. Bulk dumps, one month at a time, with an en/th/ko archive — active
+- **Decision:**
+  - Download the monthly `pageview_complete` user dumps, newest first, from two hosts in parallel (Wikimedia + an official mirror).
+  - Keep every en/th/ko Wikipedia row with a page id in a Parquet archive (still in compact per-day form), then delete the raw file.
+  - The next month downloads while the current one is processed, so at most 2 raw files (~12 GB) sit on disk.
+- **Why:**
+  - 283 GB at ~4 MB/s from one host would take ~18 h; two hosts cut that to ~10 h.
+  - Keeping all en/th/ko rows, not just film/TV, means a changed article list, more domains, or a bug fix never needs a re-download.
+
+### D10. Titles → page ids via the dumps, Wikidata via QLever — active
+- **Decision:**
+  - Wikidata sitelinks give current titles. Those are matched to page ids in the latest dump month, and all months are then filtered by page id.
+  - Wikidata queries go to the QLever endpoint.
+- **Why:**
+  - Page ids survive renames, and titles don't.
+  - QLever answers class-closure queries (P31/P279*) over 180k+ films in seconds, without the 60 s timeout of the main endpoint.
+
+### D11. Contact address kept out of the public repo — active
+- **Decision:** the User-Agent contact comes from `TRENDPULSE_CONTACT` in `.env`, which is gitignored.
+- **Why:** the repository is public.
+
+### D12. Four checkpoints replace phase-by-phase stops — active
+- **Decision:** 1 data ready, 2 baseline backtest, 3 final models + findings, 4 dashboard + README. Each checkpoint report includes key numbers, how to run it, leakage risks, and 3 interview questions.
+- **Why:** user request. This supersedes D6.
+
+---
+
+## 2026-12-13 (1) — Core prediction redesign (user)
+
+- **D1. Rise vs fall for every article** — *superseded by D13* (now on weekly snapshots, with a ±50% band).
+- **D2. Horizons 7 and 30 days** — *active again via D13* (briefly cut in the fast-track plan).
+- **D3. Survival via a LightGBM discrete-time hazard model** — *superseded by D14* (Kaplan–Meier + Cox instead). Fad vs lasting is kept, with a new definition (DEFINITIONS.md §4).
+- **D4. Purge gap equal to the label horizon** — *superseded by D15* (a uniform 30-day gap).
+- **D5. Weekly silent job + monthly human report** — *superseded:* weekly dated predictions only; the monthly report is dropped.
+- **D6. Phase 5 split into 5a/5b/5c** — *superseded by D12.*

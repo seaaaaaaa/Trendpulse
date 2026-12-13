@@ -1,0 +1,63 @@
+# DEFINITIONS
+
+> **Status: DRAFT — start values.** At Checkpoint 1 the per-language numbers are proposed from the data (2020–2022 only, so the test years can't influence them) and then **frozen** before any modelling. After freezing, changes require a dated entry in `DECISIONS.md` and a full re-run of all results.
+
+Notation: `v(d)` = human views of an article on day `d`. Day `t` is the prediction day; everything about day `t` itself is known at `t`.
+
+## 1. Views
+
+- **Human views:** dump rows with agent = `user` (excludes known spiders and automated traffic), summed over access types (desktop + mobile-web + mobile-app).
+- A day with no row in the dump has `v(d) = 0`.
+- Views are counted on the article's own page id (renames keep the page id). Views of redirect pages are not added.
+- **7-day average:** `avg7(t) = mean v(t-6 .. t)`.
+
+## 2. Eligibility (which articles count on day t)
+
+An article is eligible on day `t` if both hold:
+1. **It existed by t:** its first day with ≥ 1 view in the data is ≤ `t`. Articles already viewed in January 2020 count as existing from the start.
+2. **It has enough traffic:** `median v(t-27 .. t)` ≥ the per-language minimum.
+
+| | en | ko | th |
+|---|---|---|---|
+| Minimum median daily views (start value) | 20 | 5 | 5 |
+
+Top-1,000 membership is a feature only, never part of eligibility.
+
+## 3. Trending
+
+- **Baseline:** `B(t) = median v(t-96 .. t-7)`, the 90 days before the current 7-day window. The window is left out so a spike can't raise its own baseline. `B(t)` is floored at 1 view.
+- **Trending on day t:** `avg7(t) ≥ 3 × B(t)` AND `avg7(t) ≥` the per-language minimum.
+
+| | en | ko | th |
+|---|---|---|---|
+| Minimum 7-day average views (start value) | 1,000 | 200 | 100 |
+
+- **Baseline frozen during a trend:** from onset until the trend ends, the baseline stays at `B(onset)`. Without this, a long trend would slowly raise its own baseline and appear to "end" early.
+- A minimum of 90 days of history is needed to compute `B`, so trends can only be detected from April 2020 onward.
+
+## 4. Trend episodes, fad vs lasting, survival
+
+- **Onset:** the first trending day after at least 3 non-trending days.
+- **Gaps:** non-trending runs of ≤ 2 days inside a trend are bridged.
+- **End:** the first day of a non-trending run longer than 2 days. **Duration** = last trending day − onset + 1, in days.
+- **Lasting** if duration ≥ 30 days, otherwise **fad**.
+- **Prediction time for fad vs lasting:** `t = onset + 6`, using the first 7 days (onset .. onset+6). Trends that already ended inside those 7 days are included (they're fads, and "already ended" is legitimately known at `t`).
+- **Censoring:** a trend still running on the last day of data is right-censored at that day.
+  - In survival analysis it's kept as censored.
+  - For fad vs lasting it is labelled *lasting* if its observed duration is already ≥ 30 days, otherwise it's excluded (label unknown).
+
+## 5. Rise / fall
+
+- **Prediction points:** every article eligible on a **Monday** `t`.
+- **Change for horizon h ∈ {7, 30}:**
+  `change_h(t) = log( (mean v(t+1 .. t+h) + 1) / (mean v(t-6 .. t) + 1) )`.
+  The +1 keeps the log finite on days with zero views. Eligibility makes such days rare.
+- **Classes:** RISE if `change_h ≥ log 1.5`, FALL if `change_h ≤ −log 1.5`, otherwise STABLE.
+- The raw `change_h` is also a regression target.
+
+## 6. Backtest and leakage rules
+
+- **Yearly rolling origin:** train on data up to Dec 31 of year Y, test on year Y+1.
+- **Purge gap:** training rows are dropped if `t > Dec 31 of Y − 30 days`, so no training label reads views from the test period. All labels look at most 30 days ahead; fad vs lasting needs onset + 31 days, i.e. 25 days after `t = onset + 6`.
+- **Feature rule:** every feature for day `t` uses only data from days ≤ `t`. A test checks that features computed on data cut off at `t` equal features computed on the full data.
+- Thresholds, encoders and normalisation are fit on the training years of each fold only.

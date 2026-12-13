@@ -1,178 +1,135 @@
 # TrendPulse — Data Science Portfolio Project
 
-> **How to use this file:** this is `SPEC.md`, the source of truth for the project. Part A is the full design report; Part B is the working prompt for Claude Code. Changes to settled decisions are logged in `DECISIONS.md`.
+> **How to use this file:** this is `SPEC.md`, the source of truth for the project. Part A is the design (fast-track version, 2026-12-13); Part B is the original working prompt for Claude Code, with the overrides listed above it. Every change to a settled decision is logged in `DECISIONS.md`; frozen definitions live in `DEFINITIONS.md`.
 
 ---
 
-# PART A — Project report
+# PART A — Project report (fast track)
 
 ## 1. One-line pitch
 
-**TrendPulse: predicting what the world will care about next.** Using Wikipedia pageviews plus related free Wikimedia data, predict which movies, series, songs and games will rise or fall in attention over the next week and month, whether a new trend will be a short fad or last, how long it will survive, how attention spreads across languages/countries, and what *causes* renewed attention.
+**TrendPulse: predicting what the world will care about next.** Using Wikipedia pageviews plus free Wikimedia data for English, Thai and Korean Wikipedia, predict which films and TV series will rise or fall in attention over the next week and month, whether a new trend will be a short fad or last, how long it will survive, and which language's readers notice first.
 
 ## 2. Why it stands out
 
-- Relatable to anyone ("Is this a fad?") but technically deep.
-- Covers the full data-science skill set: large-scale data engineering, time series, feature engineering, classification/regression, **causal inference**, rigorous leakage-free backtesting, explainability, and communication.
-- Live, dated predictions (7-day forecasts published weekly by an automated job, plus a monthly report) → verifiable track record.
-- Unique angle: Thai and Korean/Japanese Wikipedia vs English (cross-language spread).
+- Relatable ("Is this a fad?") but technically deep: large-scale data engineering, time series, leak-free feature engineering, classification + regression, survival analysis, a causal case study, rigorous backtesting, explainability.
+- Unique angle: Thai and Korean Wikipedia vs English, linked by Wikidata ID (e.g. do K-dramas trend on Korean Wikipedia first?).
+- Live, dated weekly predictions → verifiable track record.
 
-## 3. Scope (settled — start small, then scale)
+## 3. Scope (settled)
 
 | Choice | Scope |
 |---|---|
-| Languages | English, Thai, Korean (+ Japanese optional) |
-| Domains | Films, TV series, songs, video games (via Wikidata "instance of") |
-| Article universe | Articles that ever appeared in a daily top-1,000 list for those languages (~30k–80k) |
-| Years | 2016–2025 for training/testing; live data afterwards |
-| Granularity | Daily; also weekly aggregates |
-| Expected size | ~100–300M rows → Parquet + DuckDB on a laptop |
+| Languages | English, Thai, Korean (`en`, `th`, `ko`), linked across languages by Wikidata QID |
+| Domains modelled | Films, TV series (incl. TV seasons) — from Wikidata "instance of" (P31/P279*) |
+| Domains stored, not modelled | Songs, video games — kept behind a config flag so they never need a re-download |
+| Article universe | **Every** en/th/ko article that Wikidata labels as one of the domains above (no popularity filter) |
+| Time window | January 2020 → latest complete month (2026-11 at setup) |
+| Granularity | Daily views; weekly (Monday) snapshots for rise/fall |
 
-**Start tiny:** English only, films only, 2 years → build the whole pipeline end to end → then scale up.
-
-## 4. Data sources (all free / official)
+## 4. Data sources
 
 | Source | What it gives | Notes |
 |---|---|---|
-| Wikimedia Pageviews API | Daily views per article (since July 2015), daily top-1,000 per language, top-by-country (privacy-bucketed) | Filter agent = `user` to exclude bots. Set a descriptive User-Agent; rate limits apply. |
-| Wikimedia pageview dump files | Bulk historical pageviews | Use for history instead of millions of API calls. |
-| Wikidata (SPARQL / dumps) | Type, genre, release/publication date, country, original language, cast, studio/network/platform, franchise/sequel, IMDb ID, language sitelinks | Automatic labels + event dates. |
-| MediaWiki API (revisions) | Edit counts, unique editors, article creation date, length growth, talk-page activity | Editors often react before the public. |
-| Language links + creation dates | When each language version of an article appeared | Cross-language spread signal. |
-| Wikipedia Clickstream (monthly dumps) | Where readers came from (search, internal links, external) | Available only for some languages — check coverage. |
-| Link graph (pagelinks) | Incoming links, trending neighbours | Network features. |
-| Optional joins via Wikidata IDs | IMDb non-commercial datasets (ratings, votes), Netflix official Top 10 (weekly, since mid-2021) | Event/outcome enrichment. |
+| Wikimedia `pageview_complete` monthly dumps (agent = user) | Daily human views per article, split by access (desktop / mobile) | Bulk history. ~282 GB for 83 months; processed one month at a time. |
+| Wikimedia Pageviews API | Daily top-1,000 lists per language; recent days for the live job | Top-1,000 is **a feature only**, never a filter. |
+| Wikidata (QLever SPARQL endpoint) | Domain, release/start date, country, original language, genre, broadcaster, cross-language links | Only facts known before *t* (see §6). |
+| MediaWiki history / revisions | Edits and unique editors per article per day | Editing-activity features. |
 
 ## 5. Data pipeline
 
-1. **Universe building:** pull daily top-1,000 lists per language → candidate articles.
-2. **History:** per-article daily views from dumps (bulk) + API (recent/live).
-3. **Entity resolution:** map titles → Wikidata QIDs (handles renames/redirects and links languages).
-4. **Labelling:** Wikidata "instance of" → domain; release dates → event anchors.
-5. **Cleaning:**
-   - Remove Main Page, special pages, obvious bot/automated spikes (e.g. desktop-only spikes, single-day absurd peaks).
-   - Handle redirects and page moves.
-   - Mark recurring seasonal articles.
-6. **Storage:** Parquet partitioned by language/month; DuckDB for queries.
+1. **Dumps, one month at a time:** download (resumable, split across two hosts) → keep en/th/ko Wikipedia rows → Parquet archive → delete raw → mark month done. Newest months first, so development can start on the latest 3 months while the rest downloads.
+2. **Entities:** Wikidata → (lang, QID, title, domain); titles → page ids via the dumps (page ids survive renames).
+3. **Daily pageviews table:** decode the archive for entity page ids → `silver/pageviews` (lang, page_id, date, access, views).
+4. **Cleaning:** sum access types for "human views"; flag desktop-only absurd single-day spikes as likely automated; mark seasonal articles.
+5. **Storage:** Parquet partitioned by language/month; DuckDB views over the Parquet files.
 
-## 6. Features (all must be computable at time *t* — no future info)
+**Leak fix — eligibility (replaces "ever in a top-1,000 list"):** on each day *t*, an article is eligible only if it already existed by *t* AND its median daily views over the 28 days ending *t* ≥ a per-language minimum (start: en 20, ko 5, th 5). Exact rules in `DEFINITIONS.md`.
 
-- **Attention shape:** views last 1/7/28 days, growth rates, acceleration, peak-so-far, days since first spike.
-- **Editing activity:** edits and unique editors last 7 days, article age, length growth, talk-page edits.
-- **Cross-language:** number of language versions, new versions this week, which languages rose first.
-- **Referral mix (clickstream):** share from search vs internal vs external.
-- **Network:** incoming links, number of trending linked articles.
-- **Metadata (Wikidata):** domain, genre, country, original language, platform, franchise/sequel, days to/since release.
-- **Text:** embedding of the article's lead paragraph.
-- **Calendar:** day of week, holidays, seasonality indicators.
+## 6. Features (all computable at time *t* — no future info)
 
-⚠️ **Leakage traps:** Wikidata facts that only become known later (awards, box office, end dates) must NOT be used as features for earlier dates. Topic/cluster definitions and normalisation statistics must be fit on training-period data only.
+- **Attention:** views over the last 1/7/28 days, growth rates, acceleration, ratio to 90-day baseline, peak so far, days since last trend, top-1,000 membership/rank.
+- **Editing:** edits and unique editors over the last 7/28 days, article age.
+- **Cross-language:** does the same QID have an article in the other languages yet; is it already trending in another language; views ratio across languages.
+- **Wikidata metadata:** domain, TV vs film, country, original language, genre, broadcaster, days since release/start (only when release ≤ *t*), days to release (only within 365 days ahead).
+- **Calendar:** day of week, month, Thai / Korean / US public holidays.
 
-## 7. Research questions & methods
+⚠️ **Never used as features:** awards, box office, review scores, end dates, episode/season counts, number of language sitelinks (all accumulate after the fact). Thresholds, normalisation and encoders are fit on training folds only.
 
-### Q1. Core prediction models (three linked tasks)
+## 7. Prediction tasks and analyses
 
-Shared definitions (frozen in `DEFINITIONS.md` before modelling):
-- **Normal level:** an article's trailing 28-day median daily views (computed only from data up to *t*), scaled to the horizon length.
-- **Spike / trend onset:** e.g. 7-day views ≥ 5× its 90-day baseline and ≥ N views.
-- All models: gradient boosting (LightGBM) + SHAP explanations.
-- Report results separately for **scheduled** trends (release date known in Wikidata before *t*) and **unscheduled** trends (deaths, viral news). The second group is expected to be far harder.
+### T1. Rise / fall (horizons 7 and 30 days)
+- Prediction points: every eligible article on each **Monday** snapshot.
+- Target: `change_h = log(mean views t+1..t+h / mean views t-6..t)` (with +1 smoothing, see `DEFINITIONS.md`). Classes: **RISE** ≥ log 1.5, **FALL** ≤ −log 1.5, else **STABLE**. Raw change kept as a regression target.
+- Model: LightGBM per horizon (classifier + regressor) + SHAP.
+- Baselines: "no change" (predict STABLE / change 0) and momentum (last week's change continues).
 
-#### Q1a. Rise or fall (all articles, scored daily)
-- Every article, every day *t*: will its views rise or fall over the next *h* days?
-- Horizons: **h = 7 days** and **h = 30 days** (one model per horizon).
-- Target: `log(views over next h days / normal level × h)`; labels **rise** (≥ 2×), **fall** (≤ 0.5×), **flat** otherwise. Thresholds are frozen in `DEFINITIONS.md`.
-- Evaluated as a ranking: precision@k for top risers and top fallers, PR-AUC per class.
-- Baselines: persistence ("next h days = last h days"), seasonal-naive (same period last year), mean reversion ("after a spike, it falls back to normal"). Mean reversion will be strong after spikes; the model must beat it, not just persistence.
+### T2. Fad vs lasting
+- Event: trending onset (frozen definition: 7-day average ≥ 3× the 90-day baseline AND ≥ per-language minimum).
+- Lasting = trending ≥ 30 days in a row after onset (gaps ≤ 2 days); else fad. Predicted from the first 7 days after onset.
+- Model: LightGBM + SHAP + calibration. Baselines: momentum, simple decay curve fit on the first 7 days.
 
-#### Q1b. Fad vs lasting (triggered at spike onset)
-- Using the first 7 days after spike onset, predict:
-  - Total views over the next 30/90 days (regression, log scale).
-  - Peak size.
-  - **Fad vs lasting** (classification), e.g. lasting = views at day 90 still ≥ X% of peak. Define and freeze the rule before modelling.
-- Baselines: persistence, simple decay curve fit on early days.
+### T3. Survival: how long does a trend last?
+- Duration: onset → first day it stops trending (below threshold for more than 2 days). Trends still running at the end of the data are **right-censored**, not dropped.
+- Kaplan–Meier curves by language and film vs TV; median duration with confidence intervals.
+- Cox proportional hazards model on features from the first 7 days after onset; check the proportional-hazards assumption (Schoenfeld residuals) and fix violations (stratify / time-varying terms).
+- Consistency with T2: P(lasting) from the classifier vs survival probability at day 30, on the same trends.
 
-#### Q1c. Trend survival: how long will it last?
-- For each active trend, on each day it is still alive: predict the full survival curve → median remaining duration and P(still trending at day 7 / 30 / 90).
-- Trend **end** event: views stay below 2× the normal level for 7 consecutive days (exact rule frozen in `DEFINITIONS.md`).
-- Model: **discrete-time hazard model with LightGBM**: one row per trend-day, predicting P(trend ends today | still alive); chaining the daily hazards gives the survival curve.
-- Baselines: Kaplan–Meier per domain; Weibull AFT (lifelines).
-- Trends still running at a fold's cut-off are **right-censored**, never dropped (dropping them biases durations short).
-- Cross-check with Q1b: P(lasting) from the classifier should agree with P(survive to day 90) from the survival model; report large disagreements.
-- Descriptive add-on: attention decay ("attention half-life"), comparing exponential vs power-law decay per domain.
-
-### Q2. Which domains hold attention longest?
-- Compare half-life distributions across films / series / songs / games; survival analysis (time until attention falls below threshold), Kaplan–Meier + Cox model.
-
-### Q3. Cross-language spread
-- Does interest rise on Korean/Japanese/Thai Wikipedia before English (or vice versa)?
-- Lead–lag: cross-correlation, Granger causality per entity; distribution of lead times.
-- Predict "will this go global?" from early single-language attention.
-
-### Q4. Causal: the "Stranger Things effect"
-- Does a new release (film/series/season) cause renewed attention to related older articles (songs, actors, source books, earlier films)?
-- Related articles via Wikidata links; **synthetic control** / difference-in-differences against similar unaffected articles.
-- Report effect size with uncertainty (placebo tests, permutation inference).
-
-### Q5. Real trends vs normal cycles
-- Seasonal decomposition (STL) to separate recurring patterns (Christmas songs, Halloween films) from genuine trends; change-point detection (`ruptures`) for lifecycle stages (emerging → growing → peaking → declining).
+### Findings
+1. **Which language trends first?** For QIDs trending in more than one language, compare onset dates (e.g. K-dramas: ko before en/th?), with bootstrap CIs.
+2. **Fad vs lasting signals:** what in the first 7 days separates them (SHAP, survival covariates).
+3. **One small difference-in-differences case study** (e.g. a new season → views of earlier seasons / related titles vs similar untreated articles) with a placebo check.
 
 ## 8. Evaluation
 
-- **Rolling-origin backtest** (train ≤ year Y, test on year Y+1, for several Y). Report mean and spread across folds.
-- **Purge gap:** leave a gap of *h* days (7 or 30, matching the horizon; 90 for Q1b's day-90 label) between the end of training and the start of testing. Otherwise training labels read views from the test period. Enforced by a pytest leakage test.
-- Metrics:
-  - Rise/fall ranking (Q1a): precision@10, recall@10 for risers and fallers, PR-AUC per class (rare positives — don't use accuracy).
-  - Regression: MAE / MAPE on log views, peak error.
-  - Fad vs lasting (Q1b): PR-AUC + **calibration** (Brier score, reliability plot).
-  - Survival (Q1c): concordance index (C-index), integrated Brier score, calibration of P(alive) at day 7/30/90, MAE on median duration for trends that have ended.
-  - **Lead time:** how many days before the peak the model first flagged it.
-- Must beat baselines; report honestly if it doesn't.
-- Bootstrap confidence intervals for key metrics.
-- Error analysis: false alarms vs misses, by domain and language.
-- **Live test:**
-  - **Weekly, automated and silent:** a GitHub Action runs every Monday, publishes dated 7-day rise/fall forecasts to the repo, and scores the previous week's forecasts. No human reading needed.
-  - **Monthly report (the human-facing one):** 30-day risers and fallers, new trends with fad/lasting probability and expected duration, and a scorecard of that month's weekly forecasts.
+- **Yearly rolling-origin backtest** (train ≤ year Y, test on year Y+1, several Y). Mean and spread across folds.
+- **30-day purge gap** between the end of training data and the start of each test period (labels look up to 30 days ahead). Enforced by a test.
+- **Leakage test:** features for day *t* computed from data truncated at *t* must equal features computed from the full data.
+- Metrics, all broken down by language and film vs TV, with bootstrap CIs:
+  - T1: macro-F1, PR-AUC for RISE, precision@10 for top predicted risers, MAE for the change, calibration.
+  - T2: PR-AUC, precision@10, Brier score + reliability plot.
+  - T3: median durations with CIs, concordance (C-index), PH-assumption checks.
+- Must beat baselines; report plainly if not. Error analysis: false alarms vs misses by language and film vs TV.
+- **Live test:** a weekly job publishes dated predictions every Monday and scores past ones automatically.
 
 ## 9. Outputs
 
-- **Streamlit dashboard:** search any topic → attention history, rise/fall outlook for 7 and 30 days with uncertainty, fad-vs-lasting score, expected-duration survival curve, top reasons (SHAP), cross-language timeline.
-- **Monthly "radar" report** (auto-generated markdown): 30-day risers and fallers, new trends with fad/lasting and expected duration, scorecard of the weekly 7-day forecasts.
-- **Written findings / blog post** with 1–2 headline results (e.g. "Songs hold attention 2× longer than films", "Korean Wikipedia leads English by ~N days for K-dramas").
-- Clear README: question → data → method → results → limitations.
+- **Streamlit dashboard:** en / th / ko side by side — attention history, 7- and 30-day rise/fall outlook, fad-vs-lasting probability, expected trend duration, top reasons (SHAP).
+- **Weekly dated predictions** (auto-generated, committed to the repo) + scoring of past weeks.
+- **README:** question → data → method → results → limitations → future work.
 
-## 10. Tech stack (suggested)
+## 10. Tech stack
 
-Python 3.11+, `uv`, DuckDB, Polars/pandas, PyArrow/Parquet, `requests` with retries + caching, `SPARQLWrapper` for Wikidata, statsmodels, LightGBM, SHAP, lifelines (survival models), scikit-survival (C-index, integrated Brier score), ruptures (change points), a synthetic-control package (e.g. `pysyncon`) or own implementation, sentence-transformers (text embeddings), Streamlit, pytest, GitHub Actions (weekly live-prediction job + monthly report).
+Python 3.12, `uv`, DuckDB, Polars, PyArrow/Parquet, `requests` with retries + cache, QLever SPARQL for Wikidata, indexed_bzip2 (multi-core decompression), LightGBM, SHAP, scikit-learn (metrics, calibration), lifelines (Kaplan–Meier, Cox), statsmodels (DiD), Streamlit, pytest, ruff, mypy, GitHub Actions (tests + weekly prediction job).
 
 ## 11. Risks & rules
 
-- Respect Wikimedia API etiquette: descriptive User-Agent with contact, low request rate, use dumps for bulk.
-- Pageview spikes can be bots or Google doodles/news → cleaning step + documented filters.
-- Wikipedia data is CC-licensed; IMDb data is non-commercial only (fine for a portfolio, must credit).
-- Keep raw data out of git (gitignored `data/`); commit small samples for reproducibility.
+- Wikimedia etiquette: descriptive User-Agent (contact from `.env`, never committed), low request rates, dumps for bulk.
+- Pageview spikes can be bots or news → cleaning step + documented filters.
+- Wikidata snapshot is current: articles deleted before the snapshot are missing (small survivorship bias, documented).
+- Wikipedia data is CC-licensed; credit Wikimedia.
+- Raw data stays out of git (`data/` is gitignored); small samples in `data_samples/`.
 
-## 12. Milestones
+## 12. Checkpoints (the only planned stops)
 
-| Phase | Goal | Done when |
+| # | Checkpoint | Contents |
 |---|---|---|
-| 0 | Repo, tooling, config, tiny scope (EN, films, 2 yrs) | Tests pass; config defines scope |
-| 1 | Ingestion: top lists + per-article history → Parquet | Tiny dataset queryable in DuckDB |
-| 2 | Wikidata mapping + labels + cleaning | Each article has QID, domain, release date; bot spikes flagged |
-| 3 | EDA + definitions frozen (normal level, spike, rise/fall thresholds, fad vs lasting, trend end) | `DEFINITIONS.md` written before modelling |
-| 4 | Features (leak-free) + baselines | Baseline backtest report |
-| 5a | Rise/fall models, 7-day and 30-day (Q1a) + SHAP | Beats baselines (incl. mean reversion) or documents why not; stop for approval |
-| 5b | Fad vs lasting model (Q1b) + calibration | Beats baselines, calibrated; stop for approval |
-| 5c | Survival/duration model (Q1c) + Q1b cross-check | Beats Kaplan–Meier / Weibull baselines on C-index & IBS; stop for approval |
-| 6 | Scale up: Thai + Korean, 4 domains, 2016–2025 | Full dataset pipeline reproducible |
-| 7 | Q2 survival, Q3 lead–lag, Q5 seasonality/lifecycles | Findings notebook + charts |
-| 8 | Q4 causal (synthetic control + placebo tests) | Effect estimates with uncertainty |
-| 9 | Dashboard + weekly silent job + monthly report | 7-day forecasts auto-published & scored weekly; monthly report auto-generated |
-| 10 | README, blog post, demo video | Portfolio-ready |
+| 1 | **Data ready** | All months archived; daily film/TV table; entities + metadata; eligibility; trending episodes; proposed per-language thresholds → freeze `DEFINITIONS.md` |
+| 2 | **Baseline backtest** | Rolling backtest harness with 30-day purge + leakage tests; baselines for T1 (no change, momentum; 7 and 30 days) and T2 (momentum, decay curve) |
+| 3 | **Final models + findings** | LightGBM T1 (7, 30 days) and T2 + SHAP + calibration; T3 survival (KM, Cox, PH checks, consistency with T2); findings 1–3 |
+| 4 | **Dashboard + README** | Streamlit dashboard, weekly dated predictions job, README |
+
+At each checkpoint: what was built, key numbers, how to run it, leakage risks, and 3 likely interview questions with short answers. No stops in between unless a decision is genuinely the user's.
+
+## 13. Future work (cut from the fast track)
+
+Songs and video games as modelled domains (data already stored), Wikipedia clickstream (referral mix), link-network features, text embeddings of lead paragraphs, a full lead–lag study (cross-correlation, Granger causality per entity), a full synthetic-control study, more languages (e.g. Japanese).
 
 ---
 
 # PART B — Prompt for Claude Code
+
+> **Fast-track overrides (2026-12-13):** the 4 checkpoints in Part A §12 replace items 1–3 below (phase-by-phase stops, tiny scope, approval after Phase 5). DEFINITIONS.md covers the definitions in Part A §7. Everything else in Part B still applies.
 
 Paste this as your first message in Claude Code (with this file saved as `SPEC.md` in the repo root):
 
@@ -196,23 +153,23 @@ How to work:
 Start now with Phase 0: propose the repo structure, config for scope, data layout (Parquet partitions, DuckDB views) and tooling, then wait for my approval before writing code.
 ```
 
-## Suggested repo layout (Claude Code may refine)
+## Repo layout (current)
 
 ```
-trendpulse/
+Trendpulse/
 ├── SPEC.md  PROGRESS.md  DECISIONS.md  DEFINITIONS.md  README.md
-├── config/scope.yaml          # languages, domains, years
+├── pyproject.toml  uv.lock  .python-version
+├── config/scope.yaml          # languages, domains, period, thresholds
 ├── src/trendpulse/
-│   ├── ingest/                # pageviews_api.py, dumps.py, top_lists.py, wikidata.py, revisions.py, clickstream.py
-│   ├── clean/                 # bots.py, redirects.py, seasonal.py
-│   ├── features/              # attention.py, editing.py, crosslang.py, metadata.py, text.py, calendar.py
-│   ├── models/                # baselines.py, rise_fall.py, fad_vs_lasting.py, survival.py, decay.py
-│   ├── analysis/              # survival.py, leadlag.py, causal_synth.py, lifecycle.py
-│   └── evaluation/            # backtest.py, metrics.py, calibration.py
-├── notebooks/                 # EDA + findings (call src/)
-├── reports/                   # findings notes, monthly radar, weekly forecast logs
-├── app/                       # Streamlit dashboard
-├── tests/
+│   ├── config.py  paths.py  http.py  db.py  cli.py
+│   ├── ingest/                # dumps.py, wikidata.py, pageviews.py, toplists.py, revisions.py
+│   ├── clean/                 # bots.py, seasonal.py
+│   ├── labels/                # eligibility.py, trending.py, risefall.py
+│   ├── features/              # attention.py, editing.py, crosslang.py, metadata.py, calendar.py
+│   ├── models/                # baselines.py, risefall.py, fad.py, survival.py
+│   ├── evaluation/            # backtest.py, metrics.py, calibration.py
+│   └── analysis/              # language_lead.py, did.py
+├── notebooks/  reports/  app/  tests/  data_samples/
 ├── data/                      # gitignored
-└── .github/workflows/         # tests + weekly live prediction + monthly report
+└── .github/workflows/         # tests + weekly predictions
 ```

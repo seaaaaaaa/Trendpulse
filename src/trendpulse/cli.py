@@ -1,0 +1,98 @@
+"""Command line: `uv run trendpulse <command>`."""
+
+from __future__ import annotations
+
+import logging
+import sys
+
+import typer
+
+from trendpulse import paths
+from trendpulse.config import scope
+
+app = typer.Typer(no_args_is_help=True, add_completion=False)
+
+
+def _logging(name: str) -> None:
+    log_dir = paths.DATA / "logs"
+    log_dir.mkdir(parents=True, exist_ok=True)
+    logging.basicConfig(
+        level=logging.INFO,
+        format="%(asctime)s %(levelname)s %(name)s: %(message)s",
+        handlers=[logging.StreamHandler(sys.stdout), logging.FileHandler(log_dir / f"{name}.log")],
+    )
+
+
+@app.command("show-config")
+def show_config() -> None:
+    """Print the validated scope."""
+    s = scope()
+    typer.echo(s.model_dump_json(indent=2))
+    months = s.period.months()
+    typer.echo(f"\n{len(months)} months: {months[0]} .. {months[-1]}; modelled domains: {s.model_domains}")
+
+
+@app.command()
+def dumps(limit: int = typer.Option(None, help="Only process this many months (newest first).")) -> None:
+    """Download + archive monthly pageview dumps (resumable; newest month first)."""
+    from trendpulse.ingest.dumps import run_all
+
+    _logging("dumps")
+    run_all(limit=limit)
+
+
+@app.command("dumps-status")
+def dumps_status() -> None:
+    """How many months are archived, and disk use."""
+    import shutil
+
+    from trendpulse.ingest.dumps import is_done
+
+    months = scope().period.months()
+    done = [m for m in months if is_done(*m)]
+    typer.echo(f"archived {len(done)}/{len(months)} months")
+    if paths.DUMP_ARCHIVE.exists():
+        size = sum(f.stat().st_size for f in paths.DUMP_ARCHIVE.rglob("*.parquet"))
+        typer.echo(f"archive size: {size / 1e9:.2f} GB")
+    typer.echo(f"free disk: {shutil.disk_usage(paths.DATA.parent).free / 1e9:.0f} GB")
+
+
+@app.command()
+def wikidata() -> None:
+    """Fetch film/TV/song/game sitelinks and film/TV metadata from Wikidata (cached per query)."""
+    from trendpulse.ingest.wikidata import build
+
+    _logging("wikidata")
+    ent, meta = build()
+    typer.echo(ent.group_by("lang", "domain").len().sort("lang", "domain"))
+    typer.echo(f"metadata rows: {meta.height}")
+
+
+@app.command()
+def pageviews(keep_entities: bool = typer.Option(False, help="Reuse entities instead of re-matching titles.")) -> None:
+    """Decode archived months into the daily pageviews table for Wikidata-labelled articles."""
+    from trendpulse.ingest.pageviews import build_all
+
+    _logging("pageviews")
+    build_all(rebuild_entities=not keep_entities)
+
+
+@app.command()
+def labels() -> None:
+    """Eligibility, trend episodes and rise/fall targets (DEFINITIONS.md) -> data/gold."""
+    from trendpulse.labels.build import build_all
+
+    _logging("labels")
+    build_all()
+
+
+@app.command()
+def db() -> None:
+    """(Re)create the DuckDB views over the Parquet files."""
+    from trendpulse.db import create_views
+
+    typer.echo(f"views: {create_views()}")
+
+
+if __name__ == "__main__":
+    app()

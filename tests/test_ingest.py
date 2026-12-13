@@ -1,0 +1,37 @@
+import datetime as dt
+
+import duckdb
+import pytest
+
+from trendpulse.ingest.dumps import decode_daily_counts
+from trendpulse.ingest.pageviews import _DECODE_SQL
+
+
+def test_decode_reference():
+    assert decode_daily_counts("C1Z1") == {3: 1, 26: 1}
+    assert decode_daily_counts("A12[3_7") == {1: 12, 27: 3, 31: 7}
+    with pytest.raises(ValueError):
+        decode_daily_counts("A")
+
+
+def test_sql_decoder_matches_reference(tmp_path):
+    archive = tmp_path / "month=2024-01" / "lang=en"
+    archive.mkdir(parents=True)
+    con = duckdb.connect()
+    con.execute(f"""
+        COPY (SELECT * FROM (VALUES
+            ('Film_A', 1, 'desktop', 20, 'A12[3_5'),
+            ('Film_A', 1, 'mobile-web', 4, 'C4'),
+            ('Other', 2, 'desktop', 1, 'B1')
+        ) t(title, page_id, access, monthly_total, daily_counts))
+        TO '{archive}/data.parquet' (FORMAT parquet)
+    """)
+    con.execute("CREATE TABLE entities AS SELECT 'en' AS lang, 1::BIGINT AS page_id")
+    rows = con.execute(_DECODE_SQL.format(archive=tmp_path / "month=2024-01", year=2024, month=1)).fetchall()
+    got = sorted((r[2], r[3], r[4]) for r in rows)
+    assert got == [
+        ("desktop", dt.date(2024, 1, 1), 12),
+        ("desktop", dt.date(2024, 1, 27), 3),
+        ("desktop", dt.date(2024, 1, 31), 5),
+        ("mobile-web", dt.date(2024, 1, 3), 4),
+    ]  # page 2 is not an entity -> dropped

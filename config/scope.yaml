@@ -1,0 +1,54 @@
+# TrendPulse fast-track scope. Source of truth for what the pipeline covers.
+# Values marked "start" are provisional; final values are frozen in DEFINITIONS.md.
+
+scope_name: fast-track
+
+languages: [en, th, ko]
+
+# Wikidata classes per domain (instances of the class or any subclass, via P31/P279*).
+domains:
+  film:
+    classes: [Q11424]                 # film
+    model: true
+  tv:
+    classes: [Q5398426, Q3464665]     # television series, television series season
+    model: true
+  song:
+    classes: [Q7366, Q134556]         # song, single
+    model: false                      # stored now (no re-download later), not modelled
+  video_game:
+    classes: [Q7889]                  # video game
+    model: false
+
+period:
+  start: 2020-01-01
+  end: 2026-11-30                     # latest complete month at time of setup
+
+eligibility:                          # article counts on day t only if it existed by t AND
+  min_median_views_28d:               # median daily views over the previous 28 days >= this
+    en: 20
+    ko: 5
+    th: 5
+
+trending:                             # start values; final values frozen in DEFINITIONS.md
+  rolling_days: 7
+  baseline_days: 90
+  ratio: 3.0
+  min_avg_views:
+    en: 1000
+    ko: 200
+    th: 100
+  lasting_days: 30
+  max_gap_days: 2
+  observe_days: 7
+
+dumps:
+  base_urls:                          # same file fetched in two halves, one per host
+    - https://dumps.wikimedia.org
+    - https://mirror.accum.se/mirror/wikimedia.org
+  path: other/pageview_complete/monthly/{yyyy}/{yyyy}-{mm}/pageviews-{yyyy}{mm}-user.bz2
+
+http:
+  max_requests_per_second: 5
+  retries: 5
+  backoff_seconds: 1.0
