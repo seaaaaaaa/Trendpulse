@@ -47,3 +47,11 @@ def test_page_props_parser_keeps_only_wikibase_items():
     ]
     df = parse_page_props(lines)
     assert df.rows() == [(12, "Q42"), (99, "Q1234567")]
+    # newer dumps: header line, then one tuple per line
+    multiline = [
+        b"INSERT INTO `page_props` VALUES\n",
+        b"(5,'wikibase_item','Q5296',NULL),\n",
+        b"(6,'defaultsort','X',NULL),\n",
+        b"(7,'wikibase_item','Q395',NULL);\n",
+    ]
+    assert parse_page_props(multiline).rows() == [(5, "Q5296"), (7, "Q395")]

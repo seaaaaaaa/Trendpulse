@@ -46,6 +46,21 @@ HISTORY = [
     "age_days",
 ]
 CALENDAR = ["dow", "month", "holiday_today", "holiday_next_7"]
+TOPLIST = ["top_rank", "top_days_7"]
+
+
+def add_toplist(df: pl.DataFrame) -> pl.DataFrame:
+    """Needs `top_rank` (rank among all articles that day, null outside the top 1,000)."""
+    if "top_rank" not in df.columns:
+        df = df.with_columns(pl.lit(None, dtype=pl.Int32).alias("top_rank"))
+    return df.with_columns(
+        pl.col("top_rank")
+        .is_not_null()
+        .cast(pl.Int32)
+        .rolling_sum(7, min_samples=1)
+        .over("page_id")
+        .alias("top_days_7")
+    )
 
 
 def _lag(e: pl.Expr, k: int) -> pl.Expr:
@@ -131,7 +146,7 @@ def add_calendar(df: pl.DataFrame, lang: str) -> pl.DataFrame:
 
 def per_article_features(df: pl.DataFrame, lang: str) -> pl.DataFrame:
     """All per-article feature groups. Input sorted by page_id, date."""
-    return add_calendar(add_history(add_attention(df)), lang)
+    return add_calendar(add_toplist(add_history(add_attention(df))), lang)
 
 
 # ---------------------------------------------------------------- fad vs lasting extras

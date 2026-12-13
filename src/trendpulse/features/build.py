@@ -19,7 +19,15 @@ import polars as pl
 
 from trendpulse import paths
 from trendpulse.config import Scope, scope
-from trendpulse.features.core import ATTENTION, CALENDAR, FAD, HISTORY, episode_features, per_article_features
+from trendpulse.features.core import (
+    ATTENTION,
+    CALENDAR,
+    FAD,
+    HISTORY,
+    TOPLIST,
+    episode_features,
+    per_article_features,
+)
 
 log = logging.getLogger(__name__)
 
@@ -33,7 +41,7 @@ CROSSLANG = [
 ]
 METADATA = ["is_tv", "country", "original_language", "genre", "broadcaster", "days_since_release", "days_to_release"]
 CATEGORICAL = ["country", "original_language", "genre", "broadcaster", "lang"]
-FEATURES = ATTENTION + HISTORY + CALENDAR + CROSSLANG + METADATA + ["lang"]
+FEATURES = ATTENTION + HISTORY + TOPLIST + CALENDAR + CROSSLANG + METADATA + ["lang"]
 
 
 def _first_valid(cfg: Scope) -> dt.date:
@@ -46,9 +54,17 @@ def per_language(lang: str, cfg: Scope, multi_lang_qids: set[str]) -> tuple[pl.D
     ent = pl.read_parquet(paths.ENTITIES / "entities.parquet").filter(pl.col("lang") == lang)
     episodes = pl.read_parquet(paths.GOLD / "episodes.parquet").filter(pl.col("lang") == lang)
     first_valid = _first_valid(cfg)
+    top_files = list((paths.TOPLISTS / f"lang={lang}").glob("*.parquet"))
+    top = (
+        pl.read_parquet(top_files).select("page_id", "date", pl.col("rank").cast(pl.Int32).alias("top_rank"))
+        if top_files
+        else None
+    )
     snaps, trend_rows, signals = [], [], []
     for f in sorted((paths.GOLD / "daily" / f"lang={lang}").glob("chunk=*.parquet")):
         daily = pl.read_parquet(f).sort("page_id", "date")
+        if top is not None:
+            daily = daily.join(top, on=["page_id", "date"], how="left")
         feats = per_article_features(daily, lang).join(ent.select("page_id", "qid"), on="page_id", how="left")
         snaps.append(
             feats.filter((pl.col("date").dt.weekday() == 1) & pl.col("eligible") & (pl.col("date") >= first_valid))

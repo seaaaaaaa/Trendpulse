@@ -51,8 +51,10 @@ def parse_page_props(lines: io.BufferedIOBase | list[bytes]) -> pl.DataFrame:
     """Extract (page_id, qid) from the page_props SQL dump's INSERT statements."""
     ids: list[int] = []
     qids: list[str] = []
+    # Row tuples may sit on the INSERT line itself or on the lines after it (newer dumps put
+    # one tuple per line), so every line is scanned; the regex only matches page_props rows.
     for line in lines:
-        if not line.startswith(b"INSERT INTO"):
+        if b"wikibase_item" not in line:
             continue
         for m in _WIKIBASE_ROW.finditer(line):
             ids.append(int(m.group(1)))

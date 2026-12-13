@@ -87,6 +87,15 @@ def pageviews(rebuild: bool = typer.Option(False, help="Rebuild months already b
 
 
 @app.command()
+def toplists() -> None:
+    """Daily top-1,000 articles per language from the dump archive (exact, no API)."""
+    from trendpulse.ingest.toplists import build_all
+
+    _logging("toplists")
+    build_all()
+
+
+@app.command()
 def labels() -> None:
     """Eligibility, trend episodes and rise/fall targets (DEFINITIONS.md) -> data/gold."""
     from trendpulse.labels.build import build_all

@@ -106,3 +106,20 @@ def test_eligibility_needs_existence_and_median():
     # 14 of 28 days at 30 -> median (0+30)/2 = 15 < 20; 15 of 28 -> median 30
     assert elig[40 + 13] is False and elig[40 + 14] is True
     assert not any(elig[:27])  # no full 28-day window yet: never eligible
+
+
+def test_bot_flag_is_causal_and_targets_desktop_spikes():
+    from trendpulse.clean.bots import flag_bot_days
+
+    n = 60
+    views = [100] * n
+    desktop = [30] * n  # usually mobile-heavy
+    views[40], desktop[40] = 5000, 4900  # desktop-only spike -> flagged
+    views[50], desktop[50] = 5000, 1500  # genuine (mobile-heavy) spike -> kept
+    days = [dt.date(2024, 1, 1) + dt.timedelta(days=i) for i in range(n)]
+    df = pl.DataFrame({"page_id": [1] * n, "date": days, "views": views, "desktop": desktop})
+    out = flag_bot_days(df, min_views=1000)
+    assert out["bot_flag"].to_list().count(True) == 1 and out["bot_flag"][40]
+    assert out["views_clean"][40] == 100 and out["views_clean"][50] == 5000
+    cut = flag_bot_days(df.head(41), min_views=1000)  # same answer without the future
+    assert cut["bot_flag"][40] and cut["views_clean"][40] == 100

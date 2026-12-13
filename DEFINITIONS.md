@@ -9,6 +9,13 @@ Notation: `v(d)` = human views of an article on day `d`. Day `t` is the predicti
 - **Human views:** dump rows with agent = `user` (excludes known spiders and automated traffic), summed over access types (desktop + mobile-web + mobile-app).
 - A day with no row in the dump has `v(d) = 0`.
 - Views are counted on the article's own page id (renames keep the page id). Views of redirect pages are not added.
+- **Bot-spike cleaning (causal, uses only day t and earlier):** day `t` is flagged when all of these hold:
+  - views ≥ 10 × the median of days `t-28 .. t-1`
+  - views ≥ the language's trending minimum
+  - ≥ 90% of the day's views are desktop
+  - the article's usual desktop share over `t-28 .. t-1` is < 60%
+  
+  A flagged day's views are replaced by that past median. All later definitions use the cleaned views. A rule like "the spike vanishes the next day" is not used, because it would need day `t+1`.
 - **7-day average:** `avg7(t) = mean v(t-6 .. t)`.
 
 ## 2. Eligibility (which articles count on day t)

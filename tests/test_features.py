@@ -9,7 +9,7 @@ import pytest
 from polars.testing import assert_frame_equal
 
 from trendpulse.config import Trending
-from trendpulse.features.core import ATTENTION, CALENDAR, HISTORY, episode_features, per_article_features
+from trendpulse.features.core import ATTENTION, CALENDAR, HISTORY, TOPLIST, episode_features, per_article_features
 from trendpulse.labels.core import add_daily_state, dense_daily, episodes_for_article, open_flags
 
 TR = Trending(
@@ -58,7 +58,7 @@ def pipeline(views: pl.DataFrame, end: dt.date) -> pl.DataFrame:
     return per_article_features(df, "en")
 
 
-FEATURES = ATTENTION + HISTORY + CALENDAR
+FEATURES = ATTENTION + HISTORY + TOPLIST + CALENDAR
 
 
 @pytest.mark.parametrize("cut_day", [120, 151, 200, 263, 330])

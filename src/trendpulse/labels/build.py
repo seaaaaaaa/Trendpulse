@@ -17,6 +17,7 @@ import numpy as np
 import polars as pl
 
 from trendpulse import paths
+from trendpulse.clean.bots import flag_bot_days
 from trendpulse.config import Scope, scope
 from trendpulse.labels.core import (
     add_daily_state,
@@ -74,11 +75,21 @@ def build_language(lang: str, cfg: Scope | None = None) -> tuple[pl.DataFrame, p
         chunk = pl.DataFrame({"page_id": ids[k : k + CHUNK_ARTICLES]})
         con.register("chunk", chunk.to_arrow())
         views = con.sql(f"""
-            SELECT page_id, date, views
-            FROM read_parquet('{paths.PAGEVIEWS}/lang={lang}/*/*.parquet', hive_partitioning = true)
+            SELECT page_id, date, sum(views)::INTEGER AS views,
+                   sum(CASE WHEN access = 'desktop' THEN views ELSE 0 END)::INTEGER AS desktop
+            FROM read_parquet('{paths.DATA}/silver/pageviews_access/lang={lang}/*/*.parquet',
+                              hive_partitioning = true)
             WHERE page_id IN (SELECT page_id FROM chunk)
+            GROUP BY ALL
         """).pl()
-        df = add_daily_state(dense_daily(views, start, end), min_med, tr, min_avg)
+        dense = dense_daily(views, start, end).join(
+            views.select("page_id", "date", "desktop"), on=["page_id", "date"], how="left"
+        )
+        # causal bot-spike cleaning (clean/bots.py); everything downstream uses the cleaned views
+        dense = flag_bot_days(dense.with_columns(pl.col("desktop").fill_null(0)), min_avg).rename(
+            {"views": "views_raw", "views_clean": "views"}
+        )
+        df = add_daily_state(dense, min_med, tr, min_avg)
 
         # episodes, sequentially per article
         in_ep = np.zeros(df.height, dtype=bool)
@@ -108,9 +119,9 @@ def build_language(lang: str, cfg: Scope | None = None) -> tuple[pl.DataFrame, p
             offset += g.height
         df = df.with_columns(pl.Series("trending", in_ep))
 
-        df.select("page_id", "date", "views", "avg7", "med28", "base", "eligible", "hot", "trending").write_parquet(
-            out_dir / f"chunk={k // CHUNK_ARTICLES:03d}.parquet", compression="zstd"
-        )
+        df.select(
+            "page_id", "date", "views", "views_raw", "bot_flag", "avg7", "med28", "base", "eligible", "hot", "trending"
+        ).write_parquet(out_dir / f"chunk={k // CHUNK_ARTICLES:03d}.parquet", compression="zstd")
         snap = add_rise_fall_targets(df).filter(
             (pl.col("date").dt.weekday() == 1) & pl.col("eligible") & (pl.col("date") >= first_valid)
         )
