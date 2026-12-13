@@ -22,18 +22,53 @@ API = "https://wikimedia.org/api/rest_v1/metrics/pageviews/per-article/{lang}.wi
 
 
 def sample_articles(lang: str, year: int, month: int, n: int, seed: int = 7) -> pl.DataFrame:
-    """Random film/TV articles with >= 100 views that month, with their title that month."""
+    """Random film/TV pages with >= 100 views that month AND exactly one title (no renames,
+    redirect titles or '-' placeholder rows), so the API's per-title count and our per-page
+    count measure the same thing."""
     archive = paths.archive_partition(year, month)
+    ent = pl.read_parquet(paths.ENTITIES / "entities.parquet").filter(
+        (pl.col("lang") == lang) & pl.col("domain").is_in(["film", "tv"])
+    )
     con = duckdb.connect()
-    con.register("ent", pl.read_parquet(paths.ENTITIES / "entities.parquet").filter(pl.col("lang") == lang).to_arrow())
+    con.register("ent", ent.to_arrow())
     df = con.sql(f"""
-        SELECT a.page_id, any_value(a.title) AS title, sum(a.monthly_total) AS total
-        FROM read_parquet('{archive}/lang={lang}/*.parquet') a
-        JOIN ent ON ent.page_id = a.page_id AND ent.domain IN ('film', 'tv')
-        GROUP BY 1 HAVING total >= 100
+        WITH a AS (SELECT * FROM read_parquet('{archive}/lang={lang}/*.parquet')),
+             one AS (
+                SELECT page_id, any_value(title) AS title, sum(monthly_total) AS total
+                FROM a WHERE page_id IN (SELECT page_id FROM ent)
+                GROUP BY page_id HAVING count(DISTINCT title) = 1 AND total >= 100
+             )
+        SELECT * FROM one
+        WHERE title <> '-' AND title NOT IN (SELECT title FROM a WHERE a.page_id NOT IN (SELECT page_id FROM one))
     """).pl()
     con.close()
     return df.sample(min(n, df.height), seed=seed)
+
+
+def multi_title_share(lang: str, year: int, month: int) -> dict[str, float]:
+    """How much of our film/TV views arrive under a page's non-main titles ('-' placeholder,
+    redirects, old titles). These count toward the page by design (attention to the work,
+    whatever title was used), so per-title API figures would undercount them."""
+    archive = paths.archive_partition(year, month)
+    ent = pl.read_parquet(paths.ENTITIES / "entities.parquet").filter(
+        (pl.col("lang") == lang) & pl.col("domain").is_in(["film", "tv"])
+    )
+    con = duckdb.connect()
+    con.register("ent", ent.to_arrow())
+    row = con.execute(f"""
+        WITH t AS (
+            SELECT page_id, title, sum(monthly_total) AS v
+            FROM read_parquet('{archive}/lang={lang}/*.parquet')
+            WHERE page_id IN (SELECT page_id FROM ent) GROUP BY ALL
+        ), main AS (SELECT page_id, arg_max(title, v) AS main_title FROM t WHERE title <> '-' GROUP BY 1)
+        SELECT sum(v) AS total,
+               sum(v) FILTER (WHERE title = '-') AS dash,
+               sum(v) FILTER (WHERE title <> '-' AND title <> main_title) AS other_titles
+        FROM t JOIN main USING (page_id)
+    """).fetchall()[0]
+    con.close()
+    total, dash, other = (x or 0 for x in row)
+    return {"lang": lang, "dash_share": dash / total, "other_title_share": other / total}
 
 
 def dumps_vs_api(lang: str, year: int, month: int, n: int = 10, session: PoliteSession | None = None) -> pl.DataFrame:

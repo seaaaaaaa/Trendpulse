@@ -16,6 +16,21 @@ Choices that change or refine SPEC.md, with reasons. Newest first. Status: **act
   - Joining article titles on QLever was slow (26 min for films, then a timeout for TV) and kept exhausting its 600 s/hour per-client budget.
   - `page_props` links articles to Wikidata exactly, with no title matching and no losses from renames, at a cost of about 0.5 GB of download.
 
+### D18. Views counted per page id, across all titles — active
+- **Decision:** An article's daily views are the sum of every dump row with its page id, whatever the title: the main title, old titles or redirects, and the "-" placeholder.
+- **Why:** This is attention to the work, whatever title readers used. Measured for Nov 2026 film/TV:
+  - other titles add 1.6% of views (en), 1.0% (ko) and 4.0% (th)
+  - "-" rows add ≤ 0.6%
+- **Check:** on single-title pages, 26 of 30 sampled articles match the official Pageviews API exactly, and the total difference is 0.1%. Where they differ, the dump is always slightly lower, by at most 1.7%. Possibly it applies stricter late bot filtering; unconfirmed.
+
+### D19. Top-1,000 lists computed from the dump archive, not the API — active
+- **Decision:** Rank each day's views among all pages that have a Wikidata item, per language.
+- **Why:** The result is exact and costs no API calls. It's consistent with the rest of the data, uses the same human-views definition, and can be recomputed for any period.
+
+### D20. Bot-spike cleaning is causal — active
+- **Decision:** A desktop-only spike is flagged using only day `t` and earlier (DEFINITIONS.md §1).
+- **Why:** A "the spike vanishes the next day" rule would need day `t+1`. Using it in features or labels would leak.
+
 ## 2026-12-13 (3) — Scope update: rise/fall and survival back in (user)
 
 ### D13. Rise/fall at 7 and 30 days on weekly snapshots — active

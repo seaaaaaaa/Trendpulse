@@ -109,7 +109,7 @@ def process_file(url: str, lang: str, entities: pl.DataFrame) -> int:
             ORDER BY page_id, ts
         ) TO '{out}' (FORMAT parquet, COMPRESSION zstd)
     """)
-    n = con.execute(f"SELECT count(*) FROM '{out}'").fetchone()[0]  # type: ignore[index]
+    n = con.execute(f"SELECT count(*) FROM '{out}'").fetchall()[0][0]  # type: ignore[index]
     con.close()
     text.unlink()
     raw.unlink()

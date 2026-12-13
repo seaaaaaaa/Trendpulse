@@ -66,12 +66,12 @@ def quantile_matched_trend() -> pl.DataFrame:
     con = _con()
     share = con.execute(
         f"SELECT avg((avg7 >= {EN_ANCHOR['trend']})::DOUBLE) FROM d WHERE lang = 'en' AND eligible"
-    ).fetchone()[0]  # type: ignore[index]
+    ).fetchall()[0][0]  # type: ignore[index]
     out = []
     for lang in ("en", "ko", "th"):
         q = con.execute(
             f"SELECT quantile_cont(avg7, {1 - share}) FROM d WHERE lang = '{lang}' AND eligible"
-        ).fetchone()[0]  # type: ignore[index]
+        ).fetchall()[0][0]  # type: ignore[index]
         out.append({"lang": lang, "en_share_above": share, "trend_matched": q})
     con.close()
     return pl.DataFrame(out)
@@ -89,7 +89,7 @@ def sensitivity() -> pl.DataFrame:
             n = con.execute(f"""
                 SELECT avg(n) FROM (SELECT date, count(*) AS n FROM d
                 WHERE lang = '{lang}' AND med28 >= {v} GROUP BY date)
-            """).fetchone()[0]  # type: ignore[index]
+            """).fetchall()[0][0]  # type: ignore[index]
             rows.append({"threshold": "elig", "lang": lang, "value": v, "result": n, "unit": "eligible articles/day"})
     for lang, values in CANDIDATES["trend"].items():
         for v in values:
@@ -102,7 +102,7 @@ def sensitivity() -> pl.DataFrame:
                     FROM h
                 )
                 SELECT count(*) FROM q WHERE hot AND quiet = 3
-            """).fetchone()[0]  # type: ignore[index]
+            """).fetchall()[0][0]  # type: ignore[index]
             rows.append(
                 {"threshold": "trend", "lang": lang, "value": v, "result": n / years, "unit": "trend onsets/year"}
             )

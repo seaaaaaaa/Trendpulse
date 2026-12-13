@@ -52,7 +52,7 @@ def build_month(year: int, month: int, lang: str) -> int:
             SELECT min(cut), count(*) FROM (
                 SELECT date, CASE WHEN count(*) < {TOP_N} THEN 0 ELSE min(views) END AS cut
                 FROM ranked GROUP BY date)
-        """).fetchone()
+        """).fetchall()[0]
         assert row is not None
         min_cut = row[0] or 0
         if min_cut >= t or t <= 1:
@@ -61,7 +61,7 @@ def build_month(year: int, month: int, lang: str) -> int:
         t = max(1, int(min_cut) // 2)
     out.parent.mkdir(parents=True, exist_ok=True)
     con.execute(f"COPY (SELECT * FROM ranked ORDER BY date, rank) TO '{out}' (FORMAT parquet)")
-    n = con.execute("SELECT count(*) FROM ranked").fetchone()[0]  # type: ignore[index]
+    n = con.execute("SELECT count(*) FROM ranked").fetchall()[0][0]  # type: ignore[index]
     con.close()
     return int(n)
 

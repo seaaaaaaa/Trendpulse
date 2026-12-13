@@ -71,7 +71,7 @@ def build_month(year: int, month: int, entities: pl.DataFrame) -> int:
             sql = f"SELECT * EXCLUDE (lang) FROM ({select}) WHERE lang = '{lang}' ORDER BY page_id, date"
             con.execute(f"COPY ({sql}) TO '{out}/data.parquet' (FORMAT parquet, COMPRESSION zstd)")
         if table == "pageviews":
-            n = con.execute("SELECT count(*) FROM (" + select + ")").fetchone()[0]  # type: ignore[index]
+            n = con.execute("SELECT count(*) FROM (" + select + ")").fetchall()[0][0]  # type: ignore[index]
     con.close()
     return int(n)
 
