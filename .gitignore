@@ -1,0 +1,29 @@
+# OS / editor
+.DS_Store
+.idea/
+.vscode/
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+*.egg-info/
+build/
+dist/
+
+# Notebooks
+.ipynb_checkpoints/
+
+# Data (raw data never goes in git; small samples live in data_samples/)
+data/
+*.duckdb
+*.duckdb.wal
+
+# HTTP cache
+.cache/
+
+# Secrets
+.env
