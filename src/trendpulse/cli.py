@@ -69,12 +69,12 @@ def wikidata() -> None:
 
 
 @app.command()
-def pageviews(keep_entities: bool = typer.Option(False, help="Reuse entities instead of re-matching titles.")) -> None:
+def pageviews(rebuild: bool = typer.Option(False, help="Rebuild months already built.")) -> None:
     """Decode archived months into the daily pageviews table for Wikidata-labelled articles."""
     from trendpulse.ingest.pageviews import build_all
 
     _logging("pageviews")
-    build_all(rebuild_entities=not keep_entities)
+    build_all(rebuild=rebuild)
 
 
 @app.command()

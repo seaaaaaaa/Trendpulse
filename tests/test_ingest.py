@@ -35,3 +35,15 @@ def test_sql_decoder_matches_reference(tmp_path):
         ("desktop", dt.date(2024, 1, 31), 5),
         ("mobile-web", dt.date(2024, 1, 3), 4),
     ]  # page 2 is not an entity -> dropped
+
+
+def test_page_props_parser_keeps_only_wikibase_items():
+    from trendpulse.ingest.wikidata import parse_page_props
+
+    lines = [
+        b"-- MySQL dump\n",
+        b"INSERT INTO `page_props` VALUES (12,'wikibase_item','Q42',NULL),(12,'page_image_free','X.jpg',NULL),"
+        b"(99,'wikibase_item','Q1234567',NULL),(7,'defaultsort','Film, The',NULL);\n",
+    ]
+    df = parse_page_props(lines)
+    assert df.rows() == [(12, "Q42"), (99, "Q1234567")]

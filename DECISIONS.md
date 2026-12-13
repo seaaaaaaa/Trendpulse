@@ -4,6 +4,18 @@ Choices that change or refine SPEC.md, with reasons. Newest first. Status: **act
 
 ---
 
+## 2026-12-13 (4) — Data-handling refinements (Claude, during Checkpoint 1)
+
+### D16. Early months are for smoke tests only — active
+- **Decision:** While the download runs, code is developed on the newest archived months (2026), but only correctness is checked there: row counts, nulls, date alignment, run time and memory. No model scores are read and nothing is tuned on them.
+- **Why:** 2026 is inside the last backtest test year. Tuning on it would be snooping on the test set, a quiet form of leakage. All real results are re-run from scratch on the full data.
+
+### D17. Article ↔ Wikidata link via `page_props` dumps — active, supersedes the title-matching part of D10
+- **Decision:** Wikimedia's `page_props` dumps (enwiki/kowiki/thwiki) give page_id → QID directly. QLever is only asked for the QIDs in each class tree and for metadata, with no sitelink or title joins.
+- **Why:**
+  - Joining article titles on QLever was slow (26 min for films, then a timeout for TV) and kept exhausting its 600 s/hour per-client budget.
+  - `page_props` links articles to Wikidata exactly, with no title matching and no losses from renames, at a cost of about 0.5 GB of download.
+
 ## 2026-12-13 (3) — Scope update: rise/fall and survival back in (user)
 
 ### D13. Rise/fall at 7 and 30 days on weekly snapshots — active
