@@ -23,9 +23,11 @@ from trendpulse import paths
 TRAIN_START = dt.date(2020, 4, 10)  # first day with a full baseline window
 TRAIN_END = dt.date(2021, 12, 31)  # first backtest test year is 2022: keep it untouched
 EN_ANCHOR = {"elig": 20.0, "trend": 1000.0}
+# Includes values well below the starting ones: traffic scaling (ko ~1.4%, th ~1.1% of English
+# at rank 1,000) points to much lower ko/th minimums than en's 20 / 1,000.
 CANDIDATES = {
-    "elig": {"en": [10, 20, 50], "ko": [2, 5, 10, 20], "th": [2, 5, 10, 20]},
-    "trend": {"en": [500, 1000, 2000], "ko": [100, 200, 400], "th": [50, 100, 200]},
+    "elig": {"en": [10, 20, 50], "ko": [1, 2, 5, 10], "th": [1, 2, 5, 10]},
+    "trend": {"en": [500, 1000, 2000], "ko": [15, 30, 50, 100, 200], "th": [10, 25, 50, 100]},
 }
 
 

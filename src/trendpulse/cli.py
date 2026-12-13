@@ -114,6 +114,43 @@ def features() -> None:
 
 
 @app.command()
+def rebuild() -> None:
+    """Full rebuild after new data: pageviews -> top lists -> labels -> features -> DuckDB views."""
+    from trendpulse.db import create_views
+    from trendpulse.features.build import build_all as build_features
+    from trendpulse.ingest.pageviews import build_all as build_pageviews
+    from trendpulse.ingest.toplists import build_all as build_toplists
+    from trendpulse.labels.build import build_all as build_labels
+
+    _logging("rebuild")
+    build_pageviews(rebuild=True)
+    build_toplists()
+    build_labels()
+    build_features()
+    typer.echo(f"views: {create_views()}")
+
+
+@app.command("checkpoint1-tables")
+def checkpoint1_tables() -> None:
+    """Checkpoint 1 tables -> reports/checkpoint1/tables/*.csv (coverage, thresholds, labels)."""
+    from trendpulse.analysis import checkpoint1, quality, thresholds
+
+    _logging("checkpoint1")
+    out = checkpoint1.OUT / "tables"
+    out.mkdir(parents=True, exist_ok=True)
+    tables = {
+        "coverage": quality.coverage(),
+        "traffic_scale": thresholds.traffic_scale(),
+        "quantile_matched_trend": thresholds.quantile_matched_trend(),
+        "sensitivity": thresholds.sensitivity(),
+        **checkpoint1.make(),
+    }
+    for name, df in tables.items():
+        df.write_csv(out / f"{name}.csv")
+        typer.echo(f"{name}: {df.height} rows")
+
+
+@app.command()
 def db() -> None:
     """(Re)create the DuckDB views over the Parquet files."""
     from trendpulse.db import create_views

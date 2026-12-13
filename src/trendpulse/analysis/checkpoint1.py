@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import duckdb
 import matplotlib
+import matplotlib.ticker
 
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
@@ -43,13 +44,16 @@ def _panels(df: pl.DataFrame, x: str, y: str, title: str, ylabel: str, takeaway:
             ax.plot(d[x], d[y], color=COLORS[lang], linewidth=2)
         else:
             ax.bar(d[x], d[y], color=COLORS[lang], width=20)
-        ax.text(1.0, 0.92, NAMES[lang], transform=ax.transAxes, ha="right", va="top", color=TEXT, fontsize=10)
+        ax.set_title(NAMES[lang], loc="left", fontsize=10, color=TEXT, pad=4)
         ax.set_ylabel(ylabel, color="#5c5c5c", fontsize=9)
         ax.set_ylim(bottom=0)
+        ax.yaxis.set_major_formatter(matplotlib.ticker.FuncFormatter(lambda v, _: f"{v:,.4g}"))
         _style(ax)
-    fig.suptitle(title, x=0.01, ha="left", fontsize=13, color=TEXT, fontweight="bold")
-    fig.text(0.01, 0.955 - 0.012 * (3 - len(langs)), takeaway, ha="left", fontsize=10, color="#5c5c5c")
-    fig.tight_layout(rect=(0, 0, 1, 0.93))
+    height = fig.get_figheight()
+    top = 1 - 0.95 / height  # header band of ~0.95 in for title + takeaway
+    fig.text(0.01, 1 - 0.18 / height, title, ha="left", va="top", fontsize=13, color=TEXT, fontweight="bold")
+    fig.text(0.01, 1 - 0.50 / height, takeaway, ha="left", va="top", fontsize=10, color="#5c5c5c")
+    fig.tight_layout(rect=(0, 0, 1, top))
     fig.savefig(FIG / fname, dpi=150)
     plt.close(fig)
 
@@ -70,7 +74,8 @@ def monthly_views() -> pl.DataFrame:
 def eligible_per_week() -> pl.DataFrame:
     con = duckdb.connect()
     df = con.sql(f"""
-        SELECT lang, date_trunc('week', date)::DATE AS week, sum(eligible::INT) / 7.0 AS eligible_per_day
+        SELECT lang, date_trunc('week', date)::DATE AS week,
+               sum(eligible::INT) / count(DISTINCT date) AS eligible_per_day
         FROM read_parquet('{paths.GOLD}/daily/*/*.parquet', hive_partitioning = true)
         GROUP BY ALL HAVING sum(eligible::INT) > 0 ORDER BY 1, 2
     """).pl()
