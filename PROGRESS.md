@@ -27,7 +27,7 @@ _Last updated: 2026-12-14_
 ## Next (to Checkpoint 1: data ready)
 - Pageview download finishes (expected ~10:30–11:30 on 2026-12-14), then the edit history (~3 h).
 - Full rebuild: daily table → top-1,000 → labels → features.
-- Threshold proposal from 2020–2022 → the user decides → freeze DEFINITIONS.md.
+- Threshold proposal from 2020–2021 → the user decides → freeze DEFINITIONS.md.
 - Checkpoint 1 report: `reports/checkpoint1/`.
 
 ## Open questions

@@ -1,6 +1,6 @@
 # DEFINITIONS
 
-> **Status: DRAFT — start values.** At Checkpoint 1 the per-language numbers are proposed from the data (2020–2022 only, so the test years can't influence them) and then **frozen** before any modelling. After freezing, changes require a dated entry in `DECISIONS.md` and a full re-run of all results.
+> **Status: DRAFT — start values.** At Checkpoint 1 the per-language numbers are proposed from the data (2020–2021 only: the first backtest test year is 2022, so no test year can influence them) and then **frozen** before any modelling. After freezing, changes require a dated entry in `DECISIONS.md` and a full re-run of all results.
 
 Notation: `v(d)` = human views of an article on day `d`. Day `t` is the prediction day; everything about day `t` itself is known at `t`.
 

@@ -1,4 +1,4 @@
-"""Propose per-language thresholds from training-period data only (2020-2022), for the user to
+"""Propose per-language thresholds from training-period data only (2020-2021), for the user to
 freeze in DEFINITIONS.md.
 
 Anchor: the English start values (eligibility median 20, trending average 1,000). Two ways to
@@ -21,7 +21,7 @@ import polars as pl
 from trendpulse import paths
 
 TRAIN_START = dt.date(2020, 4, 10)  # first day with a full baseline window
-TRAIN_END = dt.date(2022, 12, 31)
+TRAIN_END = dt.date(2021, 12, 31)  # first backtest test year is 2022: keep it untouched
 EN_ANCHOR = {"elig": 20.0, "trend": 1000.0}
 CANDIDATES = {
     "elig": {"en": [10, 20, 50], "ko": [2, 5, 10, 20], "th": [2, 5, 10, 20]},
