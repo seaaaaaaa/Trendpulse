@@ -150,6 +150,16 @@ def checkpoint1_tables() -> None:
         typer.echo(f"{name}: {df.height} rows")
 
 
+@app.command("backtest-baselines")
+def backtest_baselines(n_boot: int = typer.Option(1000, help="Bootstrap resamples for the 95% intervals.")) -> None:
+    """Checkpoint 2: baseline backtest (test years 2022-2026) -> reports/checkpoint2/tables/*.csv."""
+    from trendpulse.analysis import checkpoint2
+
+    _logging("backtest")
+    for name, df in checkpoint2.run_all(n_boot).items():
+        typer.echo(f"{name}: {df.height} rows")
+
+
 @app.command()
 def db() -> None:
     """(Re)create the DuckDB views over the Parquet files."""
