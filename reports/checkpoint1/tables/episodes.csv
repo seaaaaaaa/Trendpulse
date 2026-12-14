@@ -1,0 +1,7 @@
+lang,domain,trends,median_days,share_lasting,share_unknown,share_censored
+en,film,63978,7.0,0.089,0.004,0.01
+en,tv,22213,10.0,0.247,0.004,0.012
+ko,film,1240,7.0,0.065,0.0,0.0
+ko,tv,1757,12.0,0.314,0.003,0.007
+th,film,2586,7.0,0.06,0.002,0.002
+th,tv,1529,9.0,0.219,0.002,0.005

@@ -47,7 +47,7 @@ def _panels(df: pl.DataFrame, x: str, y: str, title: str, ylabel: str, takeaway:
         ax.set_title(NAMES[lang], loc="left", fontsize=10, color=TEXT, pad=4)
         ax.set_ylabel(ylabel, color="#5c5c5c", fontsize=9)
         ax.set_ylim(bottom=0)
-        ax.yaxis.set_major_formatter(matplotlib.ticker.FuncFormatter(lambda v, _: f"{v:,.4g}"))
+        ax.yaxis.set_major_formatter(matplotlib.ticker.FuncFormatter(lambda v, _: f"{v:,.0f}" if v >= 10 or v == 0 else f"{v:g}"))
         _style(ax)
     height = fig.get_figheight()
     top = 1 - 0.95 / height  # header band of ~0.95 in for title + takeaway
