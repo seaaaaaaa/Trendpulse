@@ -26,6 +26,11 @@ NAMES = {"en": "English", "ko": "Korean", "th": "Thai"}
 TEXT, GRID = "#1f1f1f", "#e6e6e6"
 
 
+def _tick(v: float, _pos: int) -> str:
+    """Thousands separators for counts; keep decimals for small values (e.g. 2.5M views)."""
+    return f"{v:,.0f}" if v >= 10 or v == 0 else f"{v:g}"
+
+
 def _style(ax: plt.Axes) -> None:
     ax.spines[["top", "right"]].set_visible(False)
     ax.spines[["left", "bottom"]].set_color("#9c9c9c")
@@ -47,7 +52,7 @@ def _panels(df: pl.DataFrame, x: str, y: str, title: str, ylabel: str, takeaway:
         ax.set_title(NAMES[lang], loc="left", fontsize=10, color=TEXT, pad=4)
         ax.set_ylabel(ylabel, color="#5c5c5c", fontsize=9)
         ax.set_ylim(bottom=0)
-        ax.yaxis.set_major_formatter(matplotlib.ticker.FuncFormatter(lambda v, _: f"{v:,.0f}" if v >= 10 or v == 0 else f"{v:g}"))
+        ax.yaxis.set_major_formatter(matplotlib.ticker.FuncFormatter(_tick))
         _style(ax)
     height = fig.get_figheight()
     top = 1 - 0.95 / height  # header band of ~0.95 in for title + takeaway
