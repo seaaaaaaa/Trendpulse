@@ -29,6 +29,7 @@ from trendpulse.features.core import (
     per_article_features,
 )
 from trendpulse.features.editing import EDITING, editing_features
+from trendpulse.features.market import MARKET, add_market, daily_totals, market_features
 
 log = logging.getLogger(__name__)
 
@@ -42,7 +43,7 @@ CROSSLANG = [
 ]
 METADATA = ["is_tv", "country", "original_language", "genre", "broadcaster", "days_since_release", "days_to_release"]
 CATEGORICAL = ["country", "original_language", "genre", "broadcaster", "lang"]
-FEATURES = ATTENTION + HISTORY + TOPLIST + EDITING + CALENDAR + CROSSLANG + METADATA + ["lang"]
+FEATURES = ATTENTION + HISTORY + TOPLIST + EDITING + MARKET + CALENDAR + CROSSLANG + METADATA + ["lang"]
 
 
 def _ensure(df: pl.DataFrame, cols: list[str]) -> pl.DataFrame:
@@ -176,13 +177,16 @@ def build_all(cfg: Scope | None = None) -> tuple[pl.DataFrame, pl.DataFrame]:
     labels = pl.read_parquet(paths.GOLD / "snapshots.parquet").select("lang", "page_id", "date", *targets)
 
     rf = pl.concat([s for s in snaps if s.height], how="diagonal_relaxed")
-    rf = add_metadata(add_crosslang(rf, sig, exist)).join(labels, on=["lang", "page_id", "date"], how="inner")
+    market = market_features(daily_totals(cfg.model_domains))
+    rf = add_market(add_metadata(add_crosslang(rf, sig, exist)), market).join(
+        labels, on=["lang", "page_id", "date"], how="inner"
+    )
     ids = ["lang", "page_id", "qid", "domain", "date"]
     rf = _ensure(rf, FEATURES).select(*dict.fromkeys([*ids, *FEATURES, *targets]))
     rf.write_parquet(out_dir / "risefall.parquet")
 
     tr = pl.concat([t for t in trends if t.height], how="diagonal_relaxed")
-    tr = add_metadata(add_crosslang(tr, sig, exist))
+    tr = add_market(add_metadata(add_crosslang(tr, sig, exist)), market)
     tr = _ensure(tr, FEATURES).select(
         *dict.fromkeys([*ids, "onset", *FEATURES, *FAD, "duration", "censored", "lasting", "last_day"])
     )

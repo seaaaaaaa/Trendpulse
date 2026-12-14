@@ -172,3 +172,20 @@ def test_unique_editors_window_is_exact():
     assert f["page_age_days"][0] == 31 and f["days_since_edit"][1] == 1
     late = editing_features(edits, grid.with_columns(pl.col("date") + pl.duration(days=60)), page_created(edits))
     assert late["anon_share_28"].null_count() == late.height and not late["anon_share_28"].is_nan().any()
+
+
+@pytest.mark.parametrize("cut_day", [100, 200, 333])
+def test_market_features_no_future_leakage(cut_day):
+    from trendpulse.features.market import market_features
+
+    rng = np.random.default_rng(11)
+    days = pl.date_range(START, START + dt.timedelta(days=N_DAYS - 1), "1d", eager=True)
+    totals = pl.concat(
+        pl.DataFrame({"lang": lang, "date": days, "views": rng.gamma(5.0, scale, N_DAYS)})
+        for lang, scale in [("en", 1000.0), ("ko", 10.0)]
+    ).filter(pl.col("date") != START + dt.timedelta(days=50))  # a missing day counts as 0
+    cut = START + dt.timedelta(days=cut_day)
+    full = market_features(totals).filter(pl.col("date") <= cut).sort("lang", "date")
+    trunc = market_features(totals.filter(pl.col("date") <= cut)).sort("lang", "date")
+    assert_frame_equal(full, trunc)
+    assert full["mkt_ratio_base"].drop_nulls().len() > 0
