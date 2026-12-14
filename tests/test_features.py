@@ -170,3 +170,5 @@ def test_unique_editors_window_is_exact():
     assert f["editors_7"].to_list() == [1, 1, 2, 2, 2, 2, 2, 1, 2, 1]
     assert f["edits_7"].to_list() == [2, 2, 3, 3, 3, 3, 3, 1, 2, 1]
     assert f["page_age_days"][0] == 31 and f["days_since_edit"][1] == 1
+    late = editing_features(edits, grid.with_columns(pl.col("date") + pl.duration(days=60)), page_created(edits))
+    assert late["anon_share_28"].null_count() == late.height and not late["anon_share_28"].is_nan().any()

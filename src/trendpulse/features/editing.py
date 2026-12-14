@@ -76,7 +76,10 @@ def editing_features(edits: pl.DataFrame, grid: pl.DataFrame, created: pl.DataFr
         roll("_e", 28).alias("edits_28"),
         roll("_rev", 7).alias("reverts_7"),
         roll("_bytes", 7).alias("bytes_abs_7"),
-        (roll("_anon", 28) / roll("_e", 28)).alias("anon_share_28"),
+        pl.when(roll("_e", 28) > 0)  # undefined (null, not NaN) without edits in the window
+        .then(roll("_anon", 28) / roll("_e", 28))
+        .otherwise(None)
+        .alias("anon_share_28"),
         pl.when(pl.col("_e") > 0).then(pl.col("date")).otherwise(None).forward_fill().over("page_id").alias("_last"),
     )
     for days in (7, 28):
