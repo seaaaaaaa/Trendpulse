@@ -55,3 +55,22 @@ def test_page_props_parser_keeps_only_wikibase_items():
         b"(7,'wikibase_item','Q395',NULL);\n",
     ]
     assert parse_page_props(multiline).rows() == [(5, "Q5296"), (7, "Q395")]
+
+
+def test_archive_select_drops_truncated_lines(tmp_path):
+    import duckdb
+
+    from trendpulse.ingest.dumps import archive_select
+
+    text = tmp_path / "dump.txt"
+    text.write_text(
+        "en.wikipedia Parasite_(2019_film) 123 desktop 5 A2C3\n"
+        "en.wikipedia File:P_np_np-complete_np-hard.svg\n"  # truncated line as in the May 2020 dump
+        "ko.wikipedia 기생충_(영화) 456 mobile-web 7 B7\n"
+        "en.wikipedia - null desktop 4 A4\n"
+    )
+    rows = duckdb.sql(archive_select(text)).fetchall()
+    assert rows == [
+        ("en", "Parasite_(2019_film)", 123, "desktop", 5, "A2C3"),
+        ("ko", "기생충_(영화)", 456, "mobile-web", 7, "B7"),
+    ]

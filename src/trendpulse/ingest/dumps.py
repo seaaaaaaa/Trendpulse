@@ -172,6 +172,20 @@ def download_month(year: int, month: int, cfg: Scope | None = None) -> Path:
 # ---------------------------------------------------------------- archive
 
 
+def archive_select(text: Path) -> str:
+    """SQL selecting archive rows from a filtered dump text file. Rows with missing fields are
+    dropped: the source dumps contain the odd truncated line (one in May 2020 for an image page)."""
+    return f"""
+        SELECT split_part(wiki, '.', 1) AS lang, title, TRY_CAST(page_id AS BIGINT) AS page_id,
+               access, CAST(monthly_total AS INTEGER) AS monthly_total, daily_counts
+        FROM read_csv('{text}', delim=' ', header=false, quote='', escape='', auto_detect=false,
+                      columns={{'wiki':'VARCHAR','title':'VARCHAR','page_id':'VARCHAR','access':'VARCHAR',
+                               'monthly_total':'VARCHAR','daily_counts':'VARCHAR'}},
+                      null_padding=true)
+        WHERE TRY_CAST(page_id AS BIGINT) IS NOT NULL AND daily_counts IS NOT NULL
+    """
+
+
 def archive_month(year: int, month: int, raw: Path, cfg: Scope | None = None) -> dict[str, int]:
     """Decompress (multi-core), keep en/th/ko Wikipedia rows, write Parquet, delete raw."""
     cfg = cfg or scope()
@@ -195,15 +209,7 @@ def archive_month(year: int, month: int, raw: Path, cfg: Scope | None = None) ->
 
     con = duckdb.connect()
     con.execute("SET preserve_insertion_order = false")
-    rel = f"""
-        SELECT split_part(wiki, '.', 1) AS lang, title, TRY_CAST(page_id AS BIGINT) AS page_id,
-               access, CAST(monthly_total AS INTEGER) AS monthly_total, daily_counts
-        FROM read_csv('{text}', delim=' ', header=false, quote='', escape='', auto_detect=false,
-                      columns={{'wiki':'VARCHAR','title':'VARCHAR','page_id':'VARCHAR','access':'VARCHAR',
-                               'monthly_total':'VARCHAR','daily_counts':'VARCHAR'}},
-                      ignore_errors=false)
-        WHERE TRY_CAST(page_id AS BIGINT) IS NOT NULL
-    """
+    rel = archive_select(text)
     con.execute(
         f"COPY ({rel}) TO '{tmp_dir}' (FORMAT parquet, COMPRESSION zstd, PARTITION_BY (lang), OVERWRITE_OR_IGNORE)"
     )
