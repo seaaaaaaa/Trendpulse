@@ -4,6 +4,21 @@ Choices that change or refine SPEC.md, with reasons. Newest first. Status: **act
 
 ---
 
+## 2026-12-14 — Thresholds frozen (user, Checkpoint 1)
+
+### D21. Per-language thresholds frozen — active
+- **Decision:**
+  - Trending minimum (7-day average views): English 1,000 / Korean 150 / Thai 175.
+  - Eligibility minimum (28-day median daily views): 20 / 5 / 5.
+  - Everything else stays at its start value: ratio 3×, 90-day baseline, lasting ≥ 30 days, gaps ≤ 2 days.
+- **Why:** Korean and Thai at these minimums give the same rate of new trends per eligible article as English at 1,000. That's about 180 per 1,000 eligible articles a year, measured on 2020-04 to 2021-12 only.
+- **Alternatives rejected:**
+  - Traffic scaling (Korean 17 / Thai 22): small-count noise; every eligible article would trend about twice a year.
+  - Quantile matching (Korean 56 / Thai 86): 3× English's trend rate.
+  - The start values (Korean 200 / Thai 100): unequal rates, 134 and 386 per 1,000.
+  - Lower eligibility minimums: they add articles with 1–2 views a day, whose rise/fall labels are noise.
+- **Effect:** DEFINITIONS.md is frozen. Any later change needs an entry here and a full re-run.
+
 ## 2026-12-13 (4) — Data-handling refinements (Claude, during Checkpoint 1)
 
 ### D16. Early months are for smoke tests only — active

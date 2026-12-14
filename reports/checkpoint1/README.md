@@ -1,6 +1,6 @@
 # Checkpoint 1 — Data ready
 
-_2026-12-14 · TrendPulse · status: **waiting for the threshold decision, then DEFINITIONS.md is frozen**_
+_2026-12-14 · TrendPulse · status: **complete. DEFINITIONS.md frozen on 2026-12-14 (D21)**_
 
 ## What was built
 
@@ -18,7 +18,7 @@ _2026-12-14 · TrendPulse · status: **waiting for the threshold decision, then 
 - **Daily table → labels → model tables:**
   - bot-spike cleaning (D20)
   - eligibility, trend episodes, rise/fall targets (DEFINITIONS.md)
-  - **27.6M** Monday rise/fall rows and **93,145** trend rows (fad vs lasting and survival)
+  - **27.6M** Monday rise/fall rows and **92,256** trend rows (fad vs lasting and survival)
   - 50 features per row, plus 7 first-week features for trend rows, all checked for leakage
 - **Data quality:** against the official Pageviews API, 26 of 30 sampled single-title articles match exactly, and the total difference is 0.1% (D18).
 - **Rebuild time:** about 8 minutes for everything after the downloads (`trendpulse rebuild`).
@@ -49,7 +49,7 @@ Table versions of every chart are in `tables/`.
 - **2026 decline.** Monthly views are down about a quarter in Korean and Thai and 7% in English, compared with 2025. The 2026 test fold will show whether the models cope.
 - **Korean and Thai are more volatile.** RISE and FALL are twice as common as in English, because small view counts move more. The thresholds below correct for this.
 
-## Decision needed: per-language thresholds (then frozen)
+## Thresholds: proposed from data, chosen by the user, frozen (D21)
 
 Proposed from **2020-04 to 2021-12 only**. The first backtest test year is 2022, so no test year influences these values. Three methods compared:
 
@@ -65,23 +65,27 @@ Proposed from **2020-04 to 2021-12 only**. The first backtest test year is 2022,
 | Korean 50 / 100 / **150** / 200 | 2,167 / 1,083 / **678** / 495 | 585 / 293 / **183** / 134 |
 | Thai 50 / 100 / **175** / 200 | 1,594 / 807 / **381** / 325 | 762 / 386 / **182** / 155 |
 
-**Recommendation:**
+**Chosen on 2026-12-14 (the recommendation):**
 - **Trending minimum: English 1,000 / Korean 150 / Thai 175.** These make "trending" equally rare per article in every language. The first two methods let small-count noise through: at Korean 17, every eligible article would "trend" about twice a year.
 - **Eligibility minimum: keep English 20 / Korean 5 / Thai 5.** Traffic-scaled values come out below 1 view a day, which is pure noise for rise/fall labels. At 5, Korean and Thai keep 3,700 and 2,100 articles a day.
 - Unchanged: ratio 3×, 90-day baseline, lasting ≥ 30 days, gaps ≤ 2 days.
 
-**Current trend episodes (start values Korean 200 / Thai 100; recomputed after the freeze):**
+## Trends under the frozen definitions
 
-| | Trends | Median days | Lasting | Censored |
+![Trend onsets per month](figures/onsets.png)
+
+| | Trends | Median days | Lasting (≥ 30 days) | Censored |
 |---|---|---|---|---|
 | English film | 63,978 | 7 | 8.9% | 1.0% |
 | English TV | 22,213 | 10 | 24.7% | 1.2% |
-| Korean film | 1,240 | 7 | 6.5% | 0.0% |
-| Korean TV | 1,757 | 12 | 31.4% | 0.7% |
-| Thai film | 2,586 | 7 | 6.0% | 0.2% |
-| Thai TV | 1,529 | 9 | 21.9% | 0.5% |
+| Korean film | 1,865 | 7 | 6.5% | 0.1% |
+| Korean TV | 2,254 | 12 | 29.3% | 0.6% |
+| Thai film | 1,189 | 7 | 6.4% | 0.1% |
+| Thai TV | 913 | 10 | 23.5% | 0.3% |
 
-TV trends last longer and are 3–5× more likely to be lasting than film trends in every language. A trend chart per language is added once the thresholds are frozen.
+- **Fad vs lasting is imbalanced:** most trends are fads. TV trends are 2.8–4.5× more likely to last than film trends in every language, so *film vs TV* will be a strong baseline feature.
+- **Small classes:** Over seven years, Korean has 122 lasting film trends and 658 lasting TV trends; Thai has 76 and 214. Their results get wide bootstrap intervals and are reported with them.
+- **Korean onsets rose from about 40 to 90 a month in August 2023,** the same level shift as in views. That's another reason for the language-wide traffic feature in Checkpoint 2.
 
 ## How to run
 

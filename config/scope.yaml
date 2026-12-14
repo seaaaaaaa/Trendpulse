@@ -25,7 +25,7 @@ period:
   end: 2026-11-30                     # latest complete month at time of setup
 
 eligibility:                          # article counts on day t only if it existed by t AND
-  min_median_views_28d:               # median daily views over the previous 28 days >= this
+  min_median_views_28d:               # median daily views over the previous 28 days >= this (frozen 2026-12-14, D21)
     en: 20
     ko: 5
     th: 5
@@ -34,10 +34,10 @@ trending:                             # start values; final values frozen in DEF
   rolling_days: 7
   baseline_days: 90
   ratio: 3.0
-  min_avg_views:
+  min_avg_views:                      # frozen 2026-12-14 (D21): equal trend rate per eligible article
     en: 1000
-    ko: 200
-    th: 100
+    ko: 150
+    th: 175
   lasting_days: 30
   max_gap_days: 2
   observe_days: 7

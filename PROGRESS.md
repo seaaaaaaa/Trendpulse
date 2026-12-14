@@ -1,6 +1,6 @@
 # PROGRESS
 
-_Last updated: 2026-12-14_
+_Last updated: 2026-12-14 (Checkpoint 1 done)_
 
 ## Done
 - Repo, uv + Python 3.12, ruff/pytest/mypy, CI on every push.
@@ -24,12 +24,17 @@ _Last updated: 2026-12-14_
 - **Smoke test on the newest 14 months (D16, correctness only):** all steps run in seconds to minutes, with no infinite values and only expected missing values.
 - **Quality check vs the official Pageviews API:** 26 of 30 single-title pages match exactly, and the total difference is 0.1%.
 
-## Next (to Checkpoint 1: data ready)
-- Pageview download finishes (48/83 months at 07:05; expected ~10:15–10:30 on 2026-12-14).
-- Full rebuild: daily table → top-1,000 → labels → features.
-- Threshold proposal from 2020–2021 → the user decides → freeze DEFINITIONS.md.
-- Checkpoint 1 report: `reports/checkpoint1/`.
+## Checkpoint 1: complete (2026-12-14)
+- All 83 pageview months, all 97 edit-history files; full rebuild in about 8 minutes.
+- Thresholds frozen (D21): trending English 1,000 / Korean 150 / Thai 175; eligibility 20 / 5 / 5.
+- Report: `reports/checkpoint1/README.md`.
+
+## Next (Checkpoint 2: baseline backtest)
+- Language-wide traffic feature, for the Korean August 2023 level shift.
+- Backtest harness: yearly rolling origin, test years 2022–2026, 30-day purge, fold-fitted encoders.
+- Rise/fall baselines (no change, momentum) at 7 and 30 days.
+- Fad vs lasting baselines (momentum, decay curve).
+- Metrics with bootstrap intervals: macro-F1, PR-AUC, precision@10, MAE, calibration; by language and film vs TV.
 
 ## Open questions
-- Freeze the per-language thresholds (the user decides at Checkpoint 1).
 - `TRENDPULSE_CONTACT` in `.env` for the weekly live job's API calls.

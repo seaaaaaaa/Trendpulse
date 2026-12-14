@@ -1,6 +1,6 @@
 # DEFINITIONS
 
-> **Status: DRAFT — start values.** At Checkpoint 1 the per-language numbers are proposed from the data (2020–2021 only: the first backtest test year is 2022, so no test year can influence them) and then **frozen** before any modelling. After freezing, changes require a dated entry in `DECISIONS.md` and a full re-run of all results.
+> **Status: FROZEN on 2026-12-14** (Checkpoint 1, D21). The per-language numbers were proposed from 2020-04 to 2021-12 data only (the first backtest test year is 2022, so no test year influenced them) and chosen by the user. Any change from here needs a dated entry in `DECISIONS.md` and a full re-run of all results.
 
 Notation: `v(d)` = human views of an article on day `d`. Day `t` is the prediction day; everything about day `t` itself is known at `t`.
 
@@ -26,7 +26,7 @@ An article is eligible on day `t` if both hold:
 
 | | en | ko | th |
 |---|---|---|---|
-| Minimum median daily views (start value) | 20 | 5 | 5 |
+| Minimum median daily views | 20 | 5 | 5 |
 
 Top-1,000 membership is a feature only, never part of eligibility.
 
@@ -37,7 +37,9 @@ Top-1,000 membership is a feature only, never part of eligibility.
 
 | | en | ko | th |
 |---|---|---|---|
-| Minimum 7-day average views (start value) | 1,000 | 200 | 100 |
+| Minimum 7-day average views | 1,000 | 150 | 175 |
+
+These give the same rate of new trends per eligible article in each language: about 180 per 1,000 eligible articles a year in 2020–2021 (`reports/checkpoint1/`).
 
 - **Baseline frozen during a trend:** from onset until the trend ends, the baseline stays at `B(onset)`. Without this, a long trend would slowly raise its own baseline and appear to "end" early.
 - A minimum of 90 days of history is needed to compute `B`, so trends can only be detected from April 2020 onward.
