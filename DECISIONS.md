@@ -4,6 +4,27 @@ Choices that change or refine SPEC.md, with reasons. Newest first. Status: **act
 
 ---
 
+## 2026-12-14 (2) — Baseline backtest (Claude, Checkpoint 2)
+
+### D22. Baseline set — active
+- **Decision:**
+  - Rise/fall: no change, raw momentum, fitted momentum.
+  - Fad vs lasting: base rate by language × film/TV, momentum (`ep_growth_since_onset`), decay curve.
+  - "Fitted momentum" and "decay curve" are logistic or linear regressions on 4 features, fitted per language on each fold's training years.
+- **Why:** The plan's baselines are "no change", momentum and decay curve. Raw momentum turns out to rank *below* chance (attention reverts), so on its own it would make LightGBM look better than it is. The fitted version is the honest bar.
+- **Alternatives rejected:** Tuning baseline thresholds: nothing to tune without touching test years.
+
+### D23. How scores and intervals are computed — active
+- **Decision:**
+  - 95% intervals from 1,000 block-bootstrap resamples. Blocks are Mondays for rise/fall and months of `t` for fad vs lasting.
+  - PR-AUC is average precision over 1,000 score-quantile bins. It's tested to match the exact value within 0.005.
+  - Precision@10: the top 10 per Monday and language (rise/fall), or per month and language (trends), with ties broken at random using a fixed seed.
+- **Why:** Rows in the same week share shocks, so row-level intervals would be far too narrow. The binned statistics make 1,000 resamples over 20M rows take seconds.
+
+### D24. Language-wide traffic features — active
+- **Decision:** Add `mkt_log_avg7`, `mkt_growth_7`, `mkt_ratio_base`, `rel_growth_7` and `rel_ratio_base`, computed from all film/TV views of the language, with windows ending at `t`.
+- **Why:** The Korean level shift in August 2023 (Checkpoint 1). Models need to tell "everything rose" from "this title rose".
+
 ## 2026-12-14 — Thresholds frozen (user, Checkpoint 1)
 
 ### D21. Per-language thresholds frozen — active
