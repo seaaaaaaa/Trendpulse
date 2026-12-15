@@ -89,3 +89,47 @@ def test_fad_base_rate_uses_training_rates_only():
     test = pl.DataFrame({"lang": ["en", "en"], "domain": ["tv", "film"], "lasting": [True, True]})
     p = fad(train, test, "base_rate")
     assert p["prob"].to_list() == [0.5, 0.0]
+
+
+def test_lgbm_fold_internals_respect_time():
+    """Validation rows come after fit rows with a purge gap; encoder vocab comes from fit rows only."""
+    from trendpulse.models.lgbm import VALID_DAYS, Encoder, split_fit_valid
+
+    df = weekly_rows().with_columns(pl.Series("genre", ["g_old"] * 1000 + ["g_new"] * (len(weekly_rows()) - 1000)))
+    fold = folds()[0]
+    train, _ = split(df, fold, "class_7")
+    fit, valid = split_fit_valid(train, fold)
+    assert valid["date"].min() > fit["date"].max() + dt.timedelta(days=PURGE_DAYS)
+    assert valid["date"].min() > fold.train_end - dt.timedelta(days=VALID_DAYS)
+    enc = Encoder(["genre"]).fit(fit.head(500))
+    coded = enc.transform(pl.DataFrame({"genre": ["g_old", "never_seen", None]}))
+    assert coded["genre"].to_list() == [0, 1, -1]  # unseen -> "other" code, null -> -1
+
+
+def test_lgbm_risefall_learns_and_ignores_test_labels():
+    from trendpulse.models.lgbm import fit_risefall
+
+    df = weekly_rows().with_columns(pl.lit("en").alias("lang"), pl.lit(None, pl.String).alias("genre"))
+    fold = folds()[2]
+    train, test = split(df, fold, "class_7")
+    feats = ["growth_7", "growth_28", "ratio_avg7_avg28", "ratio_avg7_base", "genre"]
+    model = fit_risefall(train, fold, 7, feats, ["genre"])
+    a = model.predict(test, 7)
+    shuffled = test.with_columns(pl.Series("class_7", np.random.default_rng(0).permutation(test["class_7"].to_numpy())))
+    assert np.allclose(a["score"].to_numpy(), model.predict(shuffled, 7)["score"].to_numpy())
+    m = evaluate(
+        a.with_columns((pl.col("class_7") == "RISE").alias("is_rise")), "date", "score", "is_rise", ["lang"], n_boot=20
+    )
+    assert m["pr_auc"] > 2 * m["prevalence"]
+
+
+def test_encoder_breaks_ties_by_value():
+    import polars as pl
+
+    from trendpulse.models.lgbm import TOP_K, Encoder
+
+    vals = [f"Q{i}" for i in range(TOP_K + 10)]
+    df = pl.DataFrame({"genre": vals[::-1] * 3})  # every value appears 3 times: all tied
+    a = Encoder(["genre"]).fit(df).vocab["genre"]
+    b = Encoder(["genre"]).fit(df.sample(fraction=1.0, shuffle=True, seed=1)).vocab["genre"]
+    assert a == b == sorted(vals)[:TOP_K]

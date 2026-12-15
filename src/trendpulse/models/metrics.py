@@ -59,7 +59,36 @@ def topk_hits(df: pl.DataFrame, score: str, positive: str, group: list[str], k: 
     )
 
 
-def evaluate(
+def evaluate(df: pl.DataFrame, block: str, score: str, positive: str, rank_group: list[str], **kw) -> dict[str, float]:
+    """Point estimate and 95% percentile CI for each available metric (see bootstrap())."""
+    return summarise(
+        bootstrap(df, block, score, positive, rank_group, **kw), n_rows=len(df), n_boot=kw.get("n_boot", N_BOOT)
+    )
+
+
+def summarise(samples: dict[str, np.ndarray], n_rows: int, n_boot: int) -> dict[str, float]:
+    out: dict[str, float] = {"n": float(n_rows), "blocks": float(samples.pop("_blocks")[0])}
+    for name, vals in samples.items():
+        out[name] = float(vals[0])
+        lo, hi = np.nanpercentile(vals[1:], [2.5, 97.5]) if n_boot > 0 else (np.nan, np.nan)
+        out[f"{name}_lo"], out[f"{name}_hi"] = float(lo), float(hi)
+    return out
+
+
+def compare(
+    a: pl.DataFrame, b: pl.DataFrame, block: str, score: str, positive: str, rank_group: list[str], **kw
+) -> dict[str, float]:
+    """Paired difference a - b for every shared metric. a and b must hold the same rows (same
+    blocks), so with the same seed both use identical resamples: the CI is for the difference."""
+    sa = bootstrap(a, block, score, positive, rank_group, **kw)
+    sb = bootstrap(b, block, score, positive, rank_group, **kw)
+    assert sa.pop("_blocks")[0] == sb.pop("_blocks")[0], "compare() needs the same blocks in a and b"
+    diff = {k: sa[k] - sb[k] for k in sa if k in sb and not np.isnan(sa[k][0]) and not np.isnan(sb[k][0])}
+    diff["_blocks"] = np.array([0.0])
+    return summarise(diff, n_rows=len(a), n_boot=kw.get("n_boot", N_BOOT))
+
+
+def bootstrap(
     df: pl.DataFrame,
     block: str,
     score: str,
@@ -73,8 +102,8 @@ def evaluate(
     pred_value: str | None = None,
     n_boot: int = N_BOOT,
     seed: int = 0,
-) -> dict[str, float]:
-    """Point estimate and 95% percentile CI for each available metric.
+) -> dict[str, np.ndarray]:
+    """Metric values: row 0 = point estimate, rows 1.. = block-bootstrap resamples.
 
     df: one row per prediction with the columns named in the arguments.
       score/positive         -> pr_auc, prevalence, precision_at_k (ranked within rank_group)
@@ -138,12 +167,8 @@ def evaluate(
         metrics["macro_f1"] = _macro_f1(agg["conf"].reshape(-1, 3, 3))
     if "abs" in agg:
         metrics["mae"] = agg["abs"][:, 0] / n
-    out: dict[str, float] = {"n": float(len(df)), "blocks": float(nb)}
-    for name, vals in metrics.items():
-        out[name] = float(vals[0])
-        lo, hi = np.nanpercentile(vals[1:], [2.5, 97.5]) if n_boot > 0 else (np.nan, np.nan)
-        out[f"{name}_lo"], out[f"{name}_hi"] = float(lo), float(hi)
-    return out
+    metrics["_blocks"] = np.array([float(nb)])
+    return metrics
 
 
 def calibration_table(df: pl.DataFrame, prob: str, positive: str, n_bins: int = N_PROB_BINS) -> pl.DataFrame:
