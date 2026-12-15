@@ -127,7 +127,9 @@ MODEL_STYLE = {  # validated palette (dataviz): violet / yellow / magenta; refer
 GRAY, TEXT = "#8a8a8a", "#1f1f1f"
 
 
-def _dot_panel(ax, m: pl.DataFrame, models: list[str], metric: str, reference: str, digits: int = 2) -> None:
+def _dot_panel(
+    ax, m: pl.DataFrame, models: list[str], metric: str, reference: str, digits: int = 2, styles: dict | None = None
+) -> None:
     """reference: a model name drawn as a gray tick, or "prevalence" (chance level for PR-AUC)."""
     import numpy as np
 
@@ -142,7 +144,7 @@ def _dot_panel(ax, m: pl.DataFrame, models: list[str], metric: str, reference: s
         ax.plot([r, r], [y0 - 0.35, y0 + 0.35], color=GRAY, linewidth=2, solid_capstyle="butt")
         for off, model in zip(offsets, models, strict=True):
             row = m.filter((pl.col("model") == model) & (pl.col("lang") == lang)).row(0, named=True)
-            color = MODEL_STYLE[model][0]
+            color = (styles or MODEL_STYLE)[model][0]
             ax.errorbar(
                 row[metric],
                 y0 + off,

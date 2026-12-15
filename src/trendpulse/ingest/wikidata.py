@@ -92,7 +92,12 @@ def sparql_csv(session: PoliteSession, query: str, tries: int = 6) -> pl.DataFra
         try:
             r = session.post(ENDPOINT, data={"query": PREFIXES + query}, headers={"Accept": "text/csv"}, timeout=900)
             return pl.read_csv(io.StringIO(r.text), infer_schema=False)
-        except (requests.HTTPError, requests.exceptions.RetryError, requests.ConnectionError) as e:
+        except (
+            requests.HTTPError,
+            requests.exceptions.RetryError,
+            requests.ConnectionError,
+            requests.exceptions.ChunkedEncodingError,
+        ) as e:
             resp = getattr(e, "response", None)
             text = resp.text if resp is not None else str(e)
             m = re.search(r"retry in (\d+)s", text)
@@ -221,3 +226,57 @@ def build(cfg: Scope | None = None) -> tuple[pl.DataFrame, pl.DataFrame]:
     paths.WIKIDATA.mkdir(parents=True, exist_ok=True)
     meta.write_parquet(paths.WIKIDATA / "metadata.parquet")
     return ent, meta
+
+
+def fetch_follows(cfg: Scope | None = None, session: PoliteSession | None = None) -> pl.DataFrame:
+    """(qid, prev_qid): film `qid` follows film `prev_qid` (P155), e.g. a sequel and the film
+    before it. Used only by the difference-in-differences study, never as a model feature."""
+    cfg = cfg or scope()
+    session = session or PoliteSession()
+    # items that are directly films (P31 = Q11424, most films) joined with P155: small and fast. The
+    # class-tree join (P31/P279*) was too slow for QLever's time budget, and all P155 pairs too large.
+    # The result is then filtered locally to our film list (both sides).
+    q = "SELECT ?item ?value WHERE { ?item wdt:P31 wd:Q11424 . ?item wdt:P155 ?value . }"
+    df = _cached("rel_follows_direct_film", lambda: sparql_csv(session, q))
+    films = _cached("members_film", lambda: sparql_csv(session, class_members_query(cfg.domains["film"].classes)))
+    film_qids = films.select(pl.col("item").str.extract(_QID).alias("qid")).drop_nulls()["qid"]
+    pairs = df.select(
+        pl.col("item").str.extract(_QID).alias("qid"), pl.col("value").str.extract(_QID).alias("prev_qid")
+    ).drop_nulls()
+    return pairs.filter(
+        pl.col("qid").is_in(film_qids.implode()) & pl.col("prev_qid").is_in(film_qids.implode())
+    ).unique()
+
+
+# Countries whose release dates matter for our three Wikipedias (D32).
+RELEASE_PLACES = {"Q30": "us", "Q884": "ko", "Q869": "th"}
+
+
+def fetch_local_release(session: PoliteSession | None = None) -> pl.DataFrame:
+    """(qid, place, release): publication dates (P577) qualified with a place of publication
+    (P291) in the US, South Korea or Thailand, earliest per qid and place. One query per place
+    and no class filter (a class join made QLever drop the connection); callers join to their
+    own QIDs. Used as a model feature (features/extra.py, D32)."""
+    session = session or PoliteSession()
+    head = (
+        "PREFIX p: <http://www.wikidata.org/prop/>\n"
+        "PREFIX ps: <http://www.wikidata.org/prop/statement/>\n"
+        "PREFIX pq: <http://www.wikidata.org/prop/qualifier/>\n"
+    )
+    parts = []
+    for qid, place in RELEASE_PLACES.items():
+        q = head + f"SELECT ?item ?date WHERE {{ ?st pq:P291 wd:{qid} . ?item p:P577 ?st . ?st ps:P577 ?date . }}"
+        df = _cached(f"rel_release_{place}", lambda q=q: sparql_csv(session, q))
+        parts.append(df.with_columns(pl.lit(place).alias("place")))
+    return (
+        pl.concat(parts)
+        .select(
+            pl.col("item").str.extract(_QID).alias("qid"),
+            "place",
+            pl.col("date").str.slice(0, 10).str.to_date(strict=False).alias("release"),
+        )
+        .drop_nulls()
+        .group_by("qid", "place")
+        .agg(pl.col("release").min())
+        .sort("qid", "place")
+    )

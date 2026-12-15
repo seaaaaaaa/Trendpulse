@@ -160,6 +160,66 @@ def backtest_baselines(n_boot: int = typer.Option(1000, help="Bootstrap resample
         typer.echo(f"{name}: {df.height} rows")
 
 
+@app.command("backtest-lgbm")
+def backtest_lgbm(n_boot: int = typer.Option(1000, help="Bootstrap resamples for the 95% intervals.")) -> None:
+    """Checkpoint 3: LightGBM rise/fall + fad vs lasting backtest, SHAP, calibration -> reports/checkpoint3/tables."""
+    from trendpulse.analysis import checkpoint3
+
+    _logging("backtest_lgbm")
+    for name, df in checkpoint3.run_all(n_boot).items():
+        typer.echo(f"{name}: {df.height} rows")
+
+
+@app.command("domain-split")
+def domain_split(
+    n_boot: int = typer.Option(1000, help="Bootstrap resamples for the 95% intervals."),
+    retrain: bool = typer.Option(
+        True, help="Retrain both variants (~25 min); --no-retrain re-scores saved predictions."
+    ),
+) -> None:
+    """Shared vs separate film / TV models, the blend, use cases and the agreement badge (D29, D30)."""
+    from trendpulse.analysis import domain_split as ds
+
+    _logging("domain_split")
+    for name, df in ds.run_all(n_boot, retrain).items():
+        typer.echo(f"{name}: {df.height} rows")
+
+
+@app.command("improve")
+def improve(
+    step: str = typer.Argument("all", help="features | screen | backtest | evaluate | all | screen2 | backtest2"),
+    n_boot: int = typer.Option(1000, help="Bootstrap resamples for the 95% intervals."),
+) -> None:
+    """Model-improvement experiment (D31): new features, tuning, then one honest backtest."""
+    from trendpulse.analysis import improve as im
+    from trendpulse.features import extra
+
+    _logging("improve")
+    if step in ("features", "all"):
+        extra.build()
+    if step in ("screen", "all"):
+        typer.echo(im.screen())
+    if step in ("backtest", "all"):
+        typer.echo(im.backtest(n_boot)["improve_adopt"])
+    if step == "evaluate":
+        typer.echo(im.evaluate_all(n_boot)["improve_adopt"])
+    if step == "screen2":
+        typer.echo(im.screen2())
+    if step == "backtest2":
+        typer.echo(im.backtest2(n_boot))
+
+
+@app.command("checkpoint3-findings")
+def checkpoint3_findings() -> None:
+    """Checkpoint 3: survival, lead-lag, sequel DiD, and all figures (run after backtest-lgbm)."""
+    from trendpulse.analysis import figures3, findings, survival
+
+    _logging("checkpoint3_findings")
+    for name, df in {**survival.run_all(), **findings.run_all()}.items():
+        typer.echo(f"{name}: {df.height} rows")
+    figures3.draw_all()
+
+
 @app.command()
 def db() -> None:
     """(Re)create the DuckDB views over the Parquet files."""
