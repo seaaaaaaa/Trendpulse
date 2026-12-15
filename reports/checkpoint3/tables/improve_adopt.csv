@@ -1,0 +1,4 @@
+task,langs_better,langs_worse,adopt
+rise_7,3,0,true
+rise_30,3,0,true
+lasting,0,2,false

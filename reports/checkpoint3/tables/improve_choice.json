@@ -1,0 +1,35 @@
+{
+  "risefall": {
+    "groups": [
+      "seasonal",
+      "access",
+      "franchise"
+    ],
+    "binary_score": true,
+    "en_rows": 4000000,
+    "params": {
+      "learning_rate": 0.03,
+      "num_leaves": 255,
+      "min_data_in_leaf": 50,
+      "feature_fraction": 0.6,
+      "lambda_l2": 1.0,
+      "max_bin": 511
+    }
+  },
+  "lasting": {
+    "groups": [
+      "access",
+      "franchise"
+    ],
+    "binary_score": false,
+    "en_rows": 1500000,
+    "params": {
+      "learning_rate": 0.08,
+      "num_leaves": 31,
+      "min_data_in_leaf": 50,
+      "feature_fraction": 1.0,
+      "lambda_l2": 0.0,
+      "max_bin": 255
+    }
+  }
+}

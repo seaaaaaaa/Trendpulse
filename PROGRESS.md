@@ -1,6 +1,6 @@
 # PROGRESS
 
-_Last updated: 2026-12-14 (Checkpoint 2 done)_
+_Last updated: 2026-12-15 (Checkpoint 3 done)_
 
 ## Done
 - Repo, uv + Python 3.12, ruff/pytest/mypy, CI on every push.
@@ -34,10 +34,20 @@ _Last updated: 2026-12-14 (Checkpoint 2 done)_
 - Bar to beat, rise/fall 7 days, PR-AUC: English 0.053, Korean 0.127, Thai 0.130. Fad vs lasting: 0.53 / 0.61 / 0.59.
 - Report: `reports/checkpoint2/README.md`; recap: `reports/checkpoint2/RECAP.md`.
 
-## Next (Checkpoint 3: final models + findings)
-- LightGBM rise/fall (classifier + regressor, 7 and 30 days) and fad vs lasting; fold-fitted category encoding; SHAP; calibration; error analysis.
-- Survival: Kaplan–Meier by language and film/TV with median duration CIs; Cox on first-week features with a PH check; consistency with fad vs lasting.
-- Findings: language lead–lag, fad vs lasting signals, one difference-in-differences case with a placebo.
+## Checkpoint 3: complete (2026-12-15)
+- LightGBM per task and fold (D25), compared with the best baseline by paired bootstrap (D26); SHAP, calibration, error analysis.
+- PR-AUC, LightGBM (in use) vs best baseline: rise 7 days English 0.121 vs 0.053, Korean 0.212 vs 0.127, Thai 0.187 vs 0.130; fad vs lasting 0.79 / 0.82 / 0.73 vs 0.53 / 0.61 / 0.59. All paired CIs exclude zero.
+- Survival (D27): median trend 7 days (film) / 10–12 (TV); Cox C-index 0.767 on 2022–2026; agrees with LightGBM (rank correlation 0.72–0.82).
+- Findings (D28): titles trend first in their home language; growth at day 7 and TV predict lasting; a sequel's trend doubles views of the earlier film for ~4 weeks (English +106%, placebo +12%).
+- Film/TV (D29, D30): watch-lists ranked within film and within TV; shared, separate and blend models routed by use case (`usecase_choice.csv`); "both agree" badge (English TV 7-day picks: 91% right vs 59–65%).
+- Improvement (D31): new features (last year's change, mobile share, sequel/prequel) + tuning chosen on 2021; rise/fall PR-AUC up in every language (refitted English 7 days 0.106 → 0.121, 30 days 0.143 → 0.167), adopted; fad model unchanged.
+- Round 2 (D32): LambdaRank, 3 seeds, TV weekly rhythm, local release dates; nothing passed the stricter rule. Training made reproducible. All Checkpoint 3 tables and figures refitted with the adopted setup (`models/setup.py`).
+- Report: `reports/checkpoint3/README.md`; recap: `reports/checkpoint3/RECAP.md`.
+
+## Next (Checkpoint 4: dashboard + README)
+- Streamlit dashboard: weekly watch-list (rise/fall), live trends with P(lasting) and survival curves, the findings.
+- Weekly predictions job (GitHub Actions): pull new pageviews, rebuild features, publish dated predictions every Monday, score past ones.
+- Project README: what it does, results, how to run, limitations.
 
 ## Open questions
 - `TRENDPULSE_CONTACT` in `.env` for the weekly live job's API calls.

@@ -4,6 +4,88 @@ Choices that change or refine SPEC.md, with reasons. Newest first. Status: **act
 
 ---
 
+## 2026-12-15 — Final models and findings (Claude, Checkpoint 3)
+
+### D32. Round 2: more model structure and real-life patterns — nothing adopted
+- **Requested by:** the user (try more complex LightGBM structures and real-life patterns, then refit once).
+- **What was tried** (screened on the same 2021 window):
+  - **TV weekly rhythm:** strength of the 7-day cycle, days to the next weekly peak, and lag-7 autocorrelation.
+  - **Local release dates:** Wikidata P577 with a US / Korea / Thailand place qualifier.
+  - **A LambdaRank score model:** trained on each Monday × language's top 10.
+  - **Averaging 3 seeds.**
+- **Screening result:**
+  - Weekly rhythm and local release dates didn't help rise/fall. Local dates cover only 1–3% of titles.
+  - LambdaRank was worse on PR-AUC, and its top 10 was mixed.
+  - Seeds helped slightly. Weekly rhythm helped lasting (validation +0.027).
+- **Rule:** the second look at the test years needed a stricter bar: a 95% CI above zero in all 3 languages.
+- **Test (2022–2026):**
+  - 3 seeds vs round 1: +0.000 to +0.002 PR-AUC, clear in 2 of 3 languages (7 days) and 1 of 3 (30 days). Not adopted.
+  - Lasting + weekly rhythm: better in all 3 languages and in 14 of 15 language-years (Thai +0.013, Korean +0.004, English +0.001), but every CI includes zero. Not adopted, and recorded as the most promising next step.
+- **Also fixed:** training was not reproducible. A join reordered rows (bagging samples by position) and tied categories had arbitrary codes. Rows are now sorted after loading, ties are broken by value, and a test covers the encoder.
+- **In use after D32:** the D31 rise/fall setup and the original fad model. The Checkpoint 3 tables were refitted with them.
+
+### D31. Improved rise/fall model: new features + tuning — active
+- **Requested by:** the user ("can we improve our model? tuning and feature engineering?").
+- **What was tried:**
+  - three feature groups: last year's change, mobile share, and sequel/prequel signals
+  - a binary rise score
+  - 4M English rows
+  - 12 random hyperparameter settings
+- **How choices were made:** only on the 2022 fold's validation window (2021). Then one 2022–2026 backtest against the current model.
+- **Adoption rule (set in advance):** paired PR-AUC gain CI > 0 in at least 2 of 3 languages, and CI < 0 in none.
+- **Result:**
+  - Rise/fall is **adopted**: better in all 3 languages at both horizons (English +0.015 at 7 days, +0.025 at 30) and in all 30 year × language checks.
+  - Lasting is **not adopted** (−0.005 to −0.011); the current fad model stays.
+- **Setup:** all three groups, binary score, 4M English rows, learning rate 0.03, 255 leaves, at least 50 rows per leaf, feature fraction 0.6, max_bin 511. Stored in `reports/checkpoint3/tables/improve_choice.json`.
+- **Cost:** a rise/fall backtest takes ~95 min instead of ~16.
+- **Leakage guards:**
+  - Related films count only if their article had views in the 28 days before t.
+  - A test checks that no extra feature changes when views after t change.
+
+### D30. Three model variants routed by use case, with an agreement badge — active
+- **Decision (user):** keep both the shared and the separate film/TV models, and serve each use case with the right one:
+  - The "all titles" list uses the shared model; "top films" and "top TV series" use the matching separate model.
+  - The blend (average of both) replaces a list's model only if its paired PR-AUC gain on 2022–2023 has CI > 0. The choice is checked on 2024–2026 and stored in `usecase_choice.csv`.
+  - Film and TV lists show a "both agree" badge for titles in both models' top 10.
+- **Result:**
+  - The blend was chosen for 16 of 27 lists; 12 gains held on 2024–2026 and none reversed (13 after the refit). All gains are small.
+  - Badged picks come true far more often (e.g. English TV 7-day rise: 91% vs 53–55%; after the D31/D32 refit 91% vs 59–65%).
+- **Why:** each list answers a different question. The second model costs only training time, and makes the agreement badge possible, which is a strong confidence signal.
+
+### D29. Film and TV watch-lists ranked separately — active (model part superseded by D30)
+- **Decision:** watch-lists are ranked within language × film/TV, so a series is compared with other series.
+- **Why:** in a mixed list films crowd TV out (3× more articles, rising more often).
+- The first version of this decision also kept one shared model only, because separate models gave no gain (PR-AUC within about ±0.01). D30 replaces that part.
+- **Requested by:** the user.
+
+### D25. LightGBM setup — active
+- **Decision:**
+  - One model per task and fold, all three languages together (`lang` is a feature). English training rows are sampled by article to ~1.5M per fold; every Korean and Thai row is kept.
+  - Inside each fold: the last 182 days of training are the validation set, with a 30-day purge before it. Validation is used for early stopping, isotonic calibration, and the rise/fall class weights (argmax of p × w, chosen for macro-F1).
+  - Categorical columns: the top 30 values on the fit rows, everything else "other". Hyperparameters fixed, not tuned on any test year.
+  - Ranking metrics use the raw model score; Brier and ECE use the calibrated probability (isotonic steps create ties).
+- **Why:**
+  - Sampling English keeps a fold under ~2 minutes and stops English from swamping the smaller languages.
+  - Calibration and class weights fitted on test years would leak.
+
+### D26. Comparison with baselines is paired — active
+- **Decision:** LightGBM minus the best baseline is computed on the same rows with the same block-bootstrap resamples (`metrics.compare`), so the 95% CI is for the difference itself.
+- **Why:** the two models' separate intervals overlap more than the uncertainty of their difference.
+
+### D27. Survival: Cox with a piecewise fix — active
+- **Decision:** Cox on trends still running at day 7, stratified by language, covariates per 1 SD (TV and recent release as yes/no). The Schoenfeld test rejects proportional hazards, so hazard ratios are also reported separately for days 7–30 and after day 30.
+- **Why:** with ~60k trends any drift is "significant"; the piecewise fit shows which effects fade, which is the finding itself.
+
+### D28. Findings designs — active
+- **Lead–lag:** same Wikidata item trending in two languages with onsets ≤ 30 days apart; both articles must have existed for 30 days before the first onset. CIs by bootstrapping titles.
+- **Difference-in-differences:** event = the first trend onset of a sequel's article (Wikidata P155 "follows") in a language; outcome = weekly log views of the earlier film; 5 controls per event = films with no sequel link, same language, nearest on reference-week views (weeks −12..−9). Pre-trend check on weeks −8..−5; placebo = the same design one year earlier. CIs by bootstrapping events.
+- **Why:**
+  - A sequel's trend onset is a sharp, per-language event time; a Wikidata release date is often only a year, or a festival premiere.
+  - Matching only on the reference weeks keeps the pre-trend check honest.
+  - The P155 link is used only here, never as a model feature.
+
+---
+
 ## 2026-12-14 (2) — Baseline backtest (Claude, Checkpoint 2)
 
 ### D22. Baseline set — active
