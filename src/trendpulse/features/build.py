@@ -56,11 +56,14 @@ def _first_valid(cfg: Scope) -> dt.date:
     return cfg.period.start + dt.timedelta(days=tr.baseline_days + tr.rolling_days + tr.max_gap_days + 1)
 
 
-def per_language(lang: str, cfg: Scope, multi_lang_qids: set[str]) -> tuple[pl.DataFrame, pl.DataFrame, pl.DataFrame]:
-    """Per-article features for the rows we need, plus cross-language signals."""
+def per_language(
+    lang: str, cfg: Scope, multi_lang_qids: set[str], since: dt.date | None = None
+) -> tuple[pl.DataFrame, pl.DataFrame, pl.DataFrame]:
+    """Per-article features for the rows we need, plus cross-language signals. `since` keeps only
+    model rows dated on or after it (the weekly job); the features themselves still see all history."""
     ent = pl.read_parquet(paths.ENTITIES / "entities.parquet").filter(pl.col("lang") == lang)
     episodes = pl.read_parquet(paths.GOLD / "episodes.parquet").filter(pl.col("lang") == lang)
-    first_valid = _first_valid(cfg)
+    first_valid = max(_first_valid(cfg), since) if since else _first_valid(cfg)
     top_files = list((paths.TOPLISTS / f"lang={lang}").glob("*.parquet"))
     top = (
         pl.read_parquet(top_files).select("page_id", "date", pl.col("rank").cast(pl.Int32).alias("top_rank"))
@@ -96,11 +99,14 @@ def per_language(lang: str, cfg: Scope, multi_lang_qids: set[str]) -> tuple[pl.D
             feats.filter((pl.col("date").dt.weekday() == 1) & pl.col("eligible") & (pl.col("date") >= first_valid))
         )
         ep = episodes.filter(pl.col("page_id").is_in(daily["page_id"].unique().implode()))
+        if since:
+            ep = ep.filter(pl.col("onset") + pl.duration(days=cfg.trending.observe_days) >= since)
         if ep.height:
             ef = episode_features(daily, ep, cfg.trending.observe_days)
             row = feats.join(ef, left_on=["page_id", "date"], right_on=["page_id", "t"])
             trend_rows.append(row.join(ep, on=["page_id", "onset"], how="left", suffix="_ep"))
-        signals.append(feats.filter(pl.col("qid").is_in(list(multi_lang_qids))).select("qid", "date", *SIGNAL_COLS))
+        sig = feats.filter(pl.col("qid").is_in(list(multi_lang_qids)))
+        signals.append((sig.filter(pl.col("date") >= since) if since else sig).select("qid", "date", *SIGNAL_COLS))
         log.info("%s: %s done", lang, f.name)
     con.close()
     cat = lambda xs: pl.concat(xs, how="diagonal_relaxed") if xs else pl.DataFrame()  # noqa: E731
@@ -147,7 +153,7 @@ def add_metadata(rows: pl.DataFrame) -> pl.DataFrame:
     )
 
 
-def build_all(cfg: Scope | None = None) -> tuple[pl.DataFrame, pl.DataFrame]:
+def build_all(cfg: Scope | None = None, since: dt.date | None = None) -> tuple[pl.DataFrame, pl.DataFrame]:
     cfg = cfg or scope()
     ent = pl.read_parquet(paths.ENTITIES / "entities.parquet").filter(pl.col("domain").is_in(cfg.model_domains))
     multi = set(ent.group_by("qid").agg(pl.col("lang").n_unique().alias("n")).filter(pl.col("n") > 1)["qid"])
@@ -165,7 +171,7 @@ def build_all(cfg: Scope | None = None) -> tuple[pl.DataFrame, pl.DataFrame]:
 
     snaps, trends, signals = [], [], []
     for lang in cfg.languages:
-        s, t, g = per_language(lang, cfg, multi)
+        s, t, g = per_language(lang, cfg, multi, since)
         snaps.append(s)
         trends.append(t)
         signals.append(g)
@@ -174,7 +180,10 @@ def build_all(cfg: Scope | None = None) -> tuple[pl.DataFrame, pl.DataFrame]:
     out_dir = paths.GOLD / "features"
     out_dir.mkdir(parents=True, exist_ok=True)
     targets = ["change_7", "change_30", "class_7", "class_30"]
-    labels = pl.read_parquet(paths.GOLD / "snapshots.parquet").select("lang", "page_id", "date", *targets)
+    labels = pl.scan_parquet(paths.GOLD / "snapshots.parquet").select("lang", "page_id", "date", *targets)
+    if since is not None:  # only rows from `since` are built; reading every label would double peak memory
+        labels = labels.filter(pl.col("date") >= since)
+    labels = labels.collect()
 
     rf = pl.concat([s for s in snaps if s.height], how="diagonal_relaxed")
     market = market_features(daily_totals(cfg.model_domains))

@@ -27,3 +27,8 @@ data/
 
 # Secrets
 .env
+state/
+state-out/
+
+# DuckDB spill files (in-memory databases spill to ./.tmp)
+.tmp/

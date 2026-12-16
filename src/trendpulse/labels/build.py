@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import datetime as dt
 import logging
+import os
 import shutil
 
 import duckdb
@@ -29,7 +30,9 @@ from trendpulse.labels.core import (
 )
 
 log = logging.getLogger(__name__)
-CHUNK_ARTICLES = 4000
+# articles per batch; results don't depend on it (articles are independent). The weekly job on a 16 GB
+# runner uses smaller batches (TRENDPULSE_CHUNK_ARTICLES) to lower peak memory.
+CHUNK_ARTICLES = int(os.environ.get("TRENDPULSE_CHUNK_ARTICLES", 4000))
 
 
 def candidate_articles(lang: str, cfg: Scope) -> pl.DataFrame:

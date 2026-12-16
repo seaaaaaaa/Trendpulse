@@ -39,12 +39,14 @@ _DECODE_SQL = """
 
 
 def titles(lang: str, year: int, month: int) -> pl.DataFrame:
-    """(page_id, title) as seen in one archived month, for display only."""
+    """(page_id, title) as seen in one archived month, for display only: the most viewed real title
+    (not the dump's "-" placeholder, D18)."""
     archive = paths.archive_partition(year, month)
     con = duckdb.connect()
     df = con.sql(f"""
-        SELECT page_id, any_value(title) AS title
-        FROM read_parquet('{archive}/lang={lang}/*.parquet') GROUP BY 1
+        SELECT page_id, arg_max(title, monthly_total) AS title
+        FROM read_parquet('{archive}/lang={lang}/*.parquet')
+        WHERE title <> '-' GROUP BY 1
     """).pl()
     con.close()
     return df

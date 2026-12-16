@@ -1,0 +1,61 @@
+name: weekly predictions
+
+# Every Tuesday: Monday's daily pageview file is published early on Tuesday (UTC).
+on:
+  schedule:
+    - cron: "0 9 * * 2"
+  workflow_dispatch:
+
+permissions:
+  contents: write # upload release assets (the job's state and the published predictions)
+
+concurrency:
+  group: weekly
+  cancel-in-progress: false
+
+jobs:
+  predict:
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    env:
+      GH_TOKEN: ${{ github.token }}
+      # Wikimedia asks automated clients for contact details; without them the API allows ~10 requests a minute
+      TRENDPULSE_CONTACT: ${{ secrets.TRENDPULSE_CONTACT }}
+      # a hosted runner has 16 GB and 4 CPUs. DuckDB keeps whatever it is allowed (it spills the rest to disk) and
+      # Polars needs a few GB on top. With these three settings the run peaked at 8.4 GB locally, same results.
+      TRENDPULSE_DUCKDB_MEMORY: 4GB
+      TRENDPULSE_DUCKDB_THREADS: "4"
+      TRENDPULSE_CHUNK_ARTICLES: "2000"  # smaller batches, same results, lower peak memory
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - run: uv sync --locked
+
+      - name: Free disk space
+        run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL && df -h /
+
+      - name: Restore state (release "state") and past predictions (release "live")
+        run: |
+          mkdir -p state data/live/out/predictions
+          gh release download state --dir state --pattern '*.tar'
+          uv run trendpulse state unpack state
+          rm -rf state
+          gh release download live --dir data/live/out --pattern '*.json' --pattern '*.parquet' || true
+          mv data/live/out/rise_*.parquet data/live/out/lasting_*.parquet data/live/out/predictions/ 2>/dev/null || true
+
+      - name: Weekly run
+        run: uv run trendpulse weekly
+
+      - name: Save state
+        run: |
+          uv run trendpulse state pack delta state-out
+          gh release upload state state-out/delta-*.tar state-out/delta.json --clobber
+          # drop delta parts left over from a bigger earlier delta
+          keep=$(ls state-out | grep '^delta-' | tr '\n' ' ')
+          for a in $(gh release view state --json assets -q '.assets[].name' | grep '^delta-'); do
+            case " $keep " in *" $a "*) ;; *) gh release delete-asset state "$a" -y ;; esac
+          done
+
+      - name: Publish predictions (release "live")
+        run: |
+          gh release upload live data/live/out/*.json data/live/out/*.parquet data/live/out/predictions/*.parquet --clobber

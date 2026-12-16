@@ -15,6 +15,7 @@ uses only data up to the prediction date t.
 
 from __future__ import annotations
 
+import datetime as dt
 import logging
 import shutil
 
@@ -66,7 +67,7 @@ def _chunk_files(lang: str) -> list:
     return sorted((paths.GOLD / "daily" / f"lang={lang}").glob("*.parquet"))
 
 
-def split_access(lang: str) -> None:
+def split_access(lang: str, history_from: dt.date | None = None) -> None:
     """Mobile and total views per page and day, written per daily chunk (one DuckDB pass)."""
     out = ACCESS_TMP / f"lang={lang}"
     shutil.rmtree(out, ignore_errors=True)
@@ -86,6 +87,7 @@ def split_access(lang: str) -> None:
                    sum(a.views)::INTEGER AS total
             FROM read_parquet('{paths.DATA}/silver/pageviews_access/lang={lang}/*/*.parquet') a
             JOIN pages USING (page_id)
+            {"" if history_from is None else f"WHERE a.date >= DATE '{history_from.isoformat()}'"}
             GROUP BY ALL
         ) TO '{out}' (FORMAT parquet, PARTITION_BY (chunk))
     """)
@@ -203,7 +205,13 @@ def local_release(keys_lang: pl.DataFrame, lang: str) -> pl.DataFrame:
     )
 
 
-def build(langs: tuple[str, ...] = ("en", "ko", "th")) -> pl.DataFrame:
+# the deepest look back: last year's same weeks (LAG) plus 28-day windows; 500 days leaves room
+HISTORY_DAYS = 500
+
+
+def build(langs: tuple[str, ...] = ("en", "ko", "th"), history_from: dt.date | None = None) -> pl.DataFrame:
+    """history_from: read daily views from this day only (the live job, whose rows are all recent).
+    Must be at least HISTORY_DAYS before the first row's date; the features are then identical."""
     k_all = keys()
     pairs = related_pairs()
     rel_qids = pairs["rel_qid"].unique()
@@ -213,17 +221,20 @@ def build(langs: tuple[str, ...] = ("en", "ko", "th")) -> pl.DataFrame:
         dates = k.select("date").unique()
         ent = pl.read_parquet(paths.ENTITIES / "entities.parquet").filter(pl.col("lang") == lang)
         rel_pages = ent.filter(pl.col("qid").is_in(rel_qids.implode()))["page_id"].unique()
-        split_access(lang)
+        split_access(lang, history_from)
         feats, signals = [], []
         for i, f in enumerate(_chunk_files(lang)):
-            daily = pl.read_parquet(f, columns=["page_id", "date", "views", "avg7", "base", "trending"]).sort(
-                "page_id", "date"
-            )
+            daily = pl.read_parquet(f, columns=["page_id", "date", "views", "avg7", "base", "trending"])
+            if history_from is not None:
+                daily = daily.filter(pl.col("date") >= history_from)
+            daily = daily.sort("page_id", "date")
             n_days = daily["date"].n_unique()
             assert daily.height == daily["page_id"].n_unique() * n_days, "daily chunk must be a complete date grid"
             acc_dir = ACCESS_TMP / f"lang={lang}" / f"chunk={i}"
             access = (
-                pl.read_parquet(acc_dir).select("page_id", "date", "mobile", "total")
+                pl.read_parquet(acc_dir)
+                .select("page_id", "date", "mobile", "total")
+                .filter(pl.lit(history_from is None) | (pl.col("date") >= history_from))
                 if acc_dir.exists()
                 else pl.DataFrame(schema={"page_id": pl.Int64, "date": pl.Date, "mobile": pl.Int32, "total": pl.Int32})
             )

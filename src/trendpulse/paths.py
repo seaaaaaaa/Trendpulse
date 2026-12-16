@@ -23,8 +23,9 @@ PAGE_PROPS = DATA / "bronze" / "page_props"
 ENTITIES = DATA / "silver" / "entities"
 PAGEVIEWS = DATA / "silver" / "pageviews"
 
-# gold: features and labels
-GOLD = DATA / "gold"
+# gold: features and labels. The weekly job builds its own copy (TRENDPULSE_GOLD=data/live/gold), so
+# the Checkpoint 3 files stay exactly as the backtest used them.
+GOLD = Path(os.environ.get("TRENDPULSE_GOLD", DATA / "gold"))
 
 DUCKDB_PATH = DATA / "trendpulse.duckdb"
 

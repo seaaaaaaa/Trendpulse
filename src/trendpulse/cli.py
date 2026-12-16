@@ -222,6 +222,53 @@ def ablation(
     typer.echo(f"written to {ab.OUT}")
 
 
+@app.command("train-final")
+def train_final() -> None:
+    """Checkpoint 4: fit the final models (setup in use, all labelled rows) to data/models/."""
+    from trendpulse.live import final_models
+
+    _logging("final_models")
+    typer.echo(final_models.train())
+
+
+@app.command("weekly")
+def weekly(
+    skip_data: bool = typer.Option(False, help="Use the data already downloaded (no network)."),
+) -> None:
+    """Checkpoint 4: the weekly job. New data -> live features -> predictions -> track record -> data/live/out."""
+    import os
+
+    from trendpulse.live import weekly as wk
+
+    if os.environ.get("TRENDPULSE_GOLD") != str(wk.LIVE_GOLD):
+        # live labels and features go to their own gold folder; paths.GOLD is read at import time
+        env = {**os.environ, "TRENDPULSE_GOLD": str(wk.LIVE_GOLD)}
+        os.execve(sys.executable, [sys.executable, "-m", "trendpulse.cli", *sys.argv[1:]], env)
+    _logging("weekly")
+    status = wk.run(skip_data=skip_data)
+    typer.echo({k: v for k, v in status.items() if k != "models"})
+
+
+@app.command("state")
+def state_cmd(
+    action: str = typer.Argument(..., help="pack | unpack | summary"),
+    which: str = typer.Argument("delta", help="pack: base or delta. unpack: the folder with the tar parts."),
+    out: str = typer.Argument("state-out", help="pack: output folder."),
+) -> None:
+    """Checkpoint 4: pack / unpack the data the weekly GitHub job carries between runs."""
+    from pathlib import Path
+
+    from trendpulse.live import state
+
+    if action == "pack":
+        for p in state.pack(which, Path(out)):
+            typer.echo(f"{p} {p.stat().st_size / 1e6:.0f} MB")
+    elif action == "unpack":
+        typer.echo(f"{state.unpack(Path(which))} files extracted")
+    else:
+        typer.echo(state.summary())
+
+
 @app.command("checkpoint3-findings")
 def checkpoint3_findings() -> None:
     """Checkpoint 3: survival, lead-lag, sequel DiD, and all figures (run after backtest-lgbm)."""
