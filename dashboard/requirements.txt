@@ -1,0 +1,6 @@
+# Streamlit Community Cloud installs these (the dashboard does not need the trendpulse package)
+streamlit>=1.68
+polars>=2.2
+pyarrow>=26
+altair>=6
+requests>=2.34

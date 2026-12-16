@@ -4,6 +4,32 @@ Choices that change or refine SPEC.md, with reasons. Newest first. Status: **act
 
 ---
 
+## 2026-12-16 — Live system (Claude, Checkpoint 4)
+
+### D33. Final models, frozen — active
+- **Decision:** the setup in use (D31 rise/fall, original fad model) is fitted once more with the backtest's own protocol as a sixth fold, `Fold(2027)`: training rows up to 2026-12-01 (31 Dec 2026 minus the 30-day purge), early stopping and calibration on the last 182 days. Per task, three models: shared, film-only and TV-only, so every watch-list uses the variant chosen in `usecase_choice.csv` (D30). Saved to `data/models/`, then frozen.
+- **Why:** frozen models make the live track record a fair test of exactly what the backtest measured. Retuning on live results would turn the track record into another validation set.
+
+### D34. Live data: daily dumps and the recent-changes feed — active
+- **Pageviews:** the daily `pageview_complete` files (published the next day). On 2026-11-30 they match the monthly dump exactly for every en/ko/th page and access type, and the top-1,000 list computed from one day matches the monthly-built list exactly in all three languages. Live months are therefore built from daily files only, packed into the monthly archive format so every later step runs unchanged. Each day keeps only our pages (~7 MB) and its top-1,000 list.
+- **Edits:** the MediaWiki recent-changes API (kept 30 days), mapped to the edit-history schema: the bot flag, IP or temporary account, revert tags (undo / rollback / manual revert), size change; editor names hashed exactly like the history dump. The day the history dump ends on is fetched only after its last edit, so nothing is counted twice.
+- **Contact:** Wikimedia's 2026 API limits allow 200 requests a minute to clients with contact details in the User-Agent and about 10 without. The user chose the public repository URL as contact (2026-12-16). Requests stay at 150 a minute.
+- **Why not the monthly edit dump:** it appears once a month, too late for a weekly job.
+
+### D35. Weekly job, separate live gold, predictions as release assets — active
+- **Decision:**
+  - `trendpulse weekly` rebuilds labels and features with the same code as the backtest, the period extended to the newest day, into `data/live/gold` (`TRENDPULSE_GOLD`). The Checkpoint 3 files are never overwritten.
+  - It predicts for the newest Monday, stores every prediction when it is made, and scores it once the outcome is known (7 / 30 days later; fad vs lasting when the trend resolves). Only trends predicted within a week of their day 7 enter the lasting track record.
+  - GitHub Actions runs it every Tuesday. The ~4 GB it needs between runs is carried as assets of a `state` release (a fixed base up to 2026-11 plus a delta replaced each week); the predictions go to a `live` release, which the dashboard reads.
+- **Memory on a 16 GB runner:** the workflow caps DuckDB at 4 GB and 4 threads and builds labels in batches of
+  2,000 articles; the live run reads labels only from its first row and gives the extra features 500 days of history
+  (their deepest look-back is 364 + 28 days). Peak 13.9 GB → 8.4 GB, with features checked identical.
+- **Live track record for fad vs lasting:** a trend counts only if first predicted within 7 days of its day 7 while
+  still running.
+- **Change to SPEC §9:** predictions are published as release assets, not committed to the repository. Weekly bot commits would collide with the user's own pushes (the user commits and pushes by hand) and add ~3 MB of Parquet to the git history every week.
+
+---
+
 ## 2026-12-15 — Final models and findings (Claude, Checkpoint 3)
 
 ### D32. Round 2: more model structure and real-life patterns — nothing adopted
