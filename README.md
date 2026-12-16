@@ -8,7 +8,8 @@ track record is public and out-of-sample.
 
 ![TrendPulse dashboard: the English 30-day films watch-list for Monday 2026-12-14](reports/figures/dashboard.png)
 
-- **Dashboard:** `uv run --group dashboard streamlit run dashboard/app.py` (deployment: see [below](#run-it))
+- **Live dashboard:** [trendpulse.streamlit.app](https://trendpulse.streamlit.app), updated every week. To run it
+  locally: `uv run --group dashboard streamlit run dashboard/app.py` (deployment: see [below](#run-it))
 - **Full project report (PDF, 18 pages):** [TrendPulse-project-report.pdf](reports/TrendPulse-project-report.pdf):
   data, leakage safeguards, backtest, results, survival, findings and the live system in one place
 - **Reports:** [Checkpoint 1](reports/checkpoint1/README.md) (data) · [2](reports/checkpoint2/README.md)
