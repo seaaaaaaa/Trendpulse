@@ -289,13 +289,15 @@ uv run trendpulse domain-split           # film-only / TV-only models, blend, us
 uv run trendpulse improve all            # round 1: new features, screening on 2021, backtest (~2 h)
 uv run trendpulse improve screen2        # round 2 screening (~15 min); then: improve backtest2 (~2 h)
 uv run trendpulse checkpoint3-findings   # survival, lead–lag, sequel DiD, all figures (~10 s)
-uv run pytest                            # 57 tests
+uv run trendpulse ablation               # feature report: each model without each feature group, 2021 validation (~40 min)
+uv run pytest                            # 60 tests
 ```
 
 Tables in `tables/`:
 - `risefall_*.csv` / `fad_*.csv`: `metrics` (with 95% CIs), `vs_baseline` (paired differences), `by_year`, `by_traffic`, `calibration`, `shap`, `errors`; `fad_open_subset.csv`
 - `survival_*.csv`: Kaplan–Meier medians and curves, Cox hazard ratios (overall and piecewise), PH test, fit, consistency
 - `leadlag*.csv`, `did_*.csv`: findings
+- `feature_ablation.csv`: the removal test behind `reports/TrendPulse-feature-report.pdf` (validation PR-AUC with each feature group removed, and the change from the all-features run)
 
 ## Leakage risks and how each is handled
 

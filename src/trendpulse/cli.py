@@ -209,6 +209,19 @@ def improve(
         typer.echo(im.backtest2(n_boot))
 
 
+@app.command("ablation")
+def ablation(
+    tasks: str = typer.Option("rise_7,rise_30,lasting", help="Models to test, comma-separated."),
+) -> None:
+    """Feature report: retrain each model without each feature group, scored on the 2021 validation window."""
+    from trendpulse.analysis import ablation as ab
+
+    _logging("ablation")
+    df = ab.run(tuple(t.strip() for t in tasks.split(",")))
+    typer.echo(df.select("task", "candidate", "n_dropped", "trees", "retry", "change_mean"))
+    typer.echo(f"written to {ab.OUT}")
+
+
 @app.command("checkpoint3-findings")
 def checkpoint3_findings() -> None:
     """Checkpoint 3: survival, lead-lag, sequel DiD, and all figures (run after backtest-lgbm)."""
