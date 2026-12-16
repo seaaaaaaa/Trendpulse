@@ -6,7 +6,11 @@ TrendPulse predicts attention to films and TV series on **English, Korean and Th
 pageviews (2020 to now). Every week it publishes a dated watch-list and scores its earlier predictions, so the
 track record is public and out-of-sample.
 
+![TrendPulse dashboard: the English 30-day films watch-list for Monday 2026-12-14](reports/figures/dashboard.png)
+
 - **Dashboard:** `uv run --group dashboard streamlit run dashboard/app.py` (deployment: see [below](#run-it))
+- **Full project report (PDF, 18 pages):** [TrendPulse-project-report.pdf](reports/TrendPulse-project-report.pdf):
+  data, leakage safeguards, backtest, results, survival, findings and the live system in one place
 - **Reports:** [Checkpoint 1](reports/checkpoint1/README.md) (data) · [2](reports/checkpoint2/README.md)
   (baselines) · [3](reports/checkpoint3/README.md) (models and findings) · [4](reports/checkpoint4/README.md)
   (live system) · [feature report (PDF)](reports/TrendPulse-feature-report.pdf)
